@@ -23,6 +23,7 @@
 #include "netshare.h"
 #include "houstype.h"
 #include "movie.h"
+#include "mainloop.h"
 #include "android_video.h"
 #include "_keyboar.h"
 #include "_map.h"
@@ -172,12 +173,18 @@ protected:
 
 class Menu {
 	bool PreviousMenuState;
+	bool const LiveMatch;
+	Surface * const GameSurface;
+	std::unique_ptr<DSurface> MenuSurface;
 public:
 	DSurface Background;
-	Menu() : PreviousMenuState(AndroidMenuActive.exchange(true)), Background(VisibleSurface->Get_Width(), VisibleSurface->Get_Height())
+	explicit Menu(bool liveMatch = false) : PreviousMenuState(AndroidMenuActive.exchange(true)),
+		LiveMatch(liveMatch), GameSurface(LogicalSurface),
+		Background(VisibleSurface->Get_Width(), VisibleSurface->Get_Height())
 	{
         if (ScenarioActive) Map.Abort_Drag_Select();
 		Background.Blit_From(*VisibleSurface);
+		if (LiveMatch) MenuSurface = std::make_unique<DSurface>(Background.Get_Width(), Background.Get_Height());
 	}
 	~Menu() { AndroidMenuActive = PreviousMenuState; if (!PreviousMenuState && ScenarioActive) Android_Video_Reset_Input_View(); }
 	Menu(Menu const &) = delete;
@@ -189,8 +196,10 @@ public:
 	{
 		int const ox = (HiddenSurface->Get_Width() - 640) / 2;
 		if (!numeric_input) Keyboard->Clear();
-		LogicalSurface = HiddenSurface;
-		HiddenSurface->Blit_From(Background);
+		Surface * const page = MenuSurface ? static_cast<Surface *>(MenuSurface.get()) : HiddenSurface;
+		if (LiveMatch && !GameActive) return 0;
+		LogicalSurface = page;
+		page->Blit_From(Background);
 		int compact_height = 240;
 		for (auto const & item : choices) compact_height = std::max(compact_height, item.Y + 24 + 20 - 110);
 		Draw_Menu_Panel(compact ? Rect(180 + ox, 110, 280, compact_height) : Rect(90 + ox, 28, 460, 424));
@@ -215,15 +224,22 @@ public:
 			buttons.push_back(std::move(button));
 		}
         list->Draw_All();
-        VisibleSurface->Blit_From(*HiddenSurface);
+        VisibleSurface->Blit_From(*page);
         auto * initial = static_cast<DSurface *>(VisibleSurface);
         Android_Video_Present(initial->Get_Buffer(), initial->Get_Width(), initial->Get_Height(), initial->Stride(), false, true);
 		for (;;) {
-			Call_Back();
+			if (LiveMatch && !Session.NetOpen && !Session.Suspended) {
+				// The Options dialog owns input while the normal network frame runs.
+				LogicalSurface = GameSurface;
+				if (Main_Loop()) return 0;
+				LogicalSurface = page;
+			} else {
+				Call_Back();
+			}
 			if (poll && poll()) return -1;
 			unsigned const input = list->Input();
 			list->Draw_All();
-			VisibleSurface->Blit_From(*HiddenSurface);
+			VisibleSurface->Blit_From(*page);
 			auto * visible = static_cast<DSurface *>(VisibleSurface);
 			// The snapshot is already transformed into display coordinates.
 			Android_Video_Present(visible->Get_Buffer(), visible->Get_Width(), visible->Get_Height(), visible->Stride(), false, true);
@@ -242,7 +258,7 @@ public:
 					return item.ID;
 				}
 			}
-			Sleep(16);
+			if (!LiveMatch || Session.NetOpen || Session.Suspended) Sleep(16);
 		}
 	}
 
@@ -1624,7 +1640,8 @@ int Android_Main_Menu(void)
 
 int Android_Game_Options_Menu(void)
 {
-	Menu menu;
+	bool const networkMatch = Session.Type != GAME_NORMAL && Session.Type != GAME_SKIRMISH && !Session.Play;
+	Menu menu(networkMatch);
 	Surface * const previous = LogicalSurface;
 	for (;;) {
 		bool const solo = Session.Type == GAME_NORMAL || Session.Type == GAME_SKIRMISH;

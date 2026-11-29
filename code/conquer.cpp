@@ -229,6 +229,12 @@ void Ingame_Menu_Dialog(void)
 
 				case SDLG_OPTIONS:
 					Game_Options_Dialog();
+#ifdef __ANDROID__
+					if (!GameActive) {
+						SpecialDialog = SDLG_NONE;
+						return;
+					}
+#endif
 					if (SpecialDialog != SDLG_OPTIONS) {
 						break;
 					}
