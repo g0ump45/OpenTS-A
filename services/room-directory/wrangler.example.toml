@@ -1,0 +1,11 @@
+name = "opents-a-room-directory"
+main = "worker.mjs"
+compatibility_date = "2026-11-29"
+
+[[d1_databases]]
+binding = "ROOMS"
+database_name = "opents-a-rooms"
+database_id = "YOUR_D1_DATABASE_ID"
+
+[triggers]
+crons = ["*/5 * * * *"]

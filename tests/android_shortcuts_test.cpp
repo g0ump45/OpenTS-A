@@ -25,7 +25,15 @@ int main() {
 		CHECK(!p.touch(Phase::Down, 0, 0, 0));
 		CHECK(!p.touch(Phase::Move, 81, 201, 1));
 		CHECK(!p.touch(Phase::Up, 81, 201, 2));
+		CHECK(layout.hit(layout.left(Base) + 1, layout.top(Base) + 1) == Base);
+		CHECK(layout.hit(layout.left(Groups) + Step, layout.top(Groups) + 1) == Groups);
+		CHECK(p.touch(Phase::Down, layout.x - 1, layout.y, 0));
+		CHECK(p.touch(Phase::Up, layout.x - 1, layout.y, 1));
+		CHECK(p.take().empty());
 		press(Groups, 1);
+		auto expanded = p.frame(true, 80, 200, direction);
+		CHECK(expanded.top(1) < expanded.top(7));
+		CHECK(expanded.top(Base) == layout.top(Base));
 		press(Base, 1);
 		for (int n = 1; n <= 9; ++n) {
 			press(n, 499999999);

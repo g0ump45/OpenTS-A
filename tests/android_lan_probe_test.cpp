@@ -11,6 +11,7 @@ char const * IPXAddressClass::As_String() { return "test-peer"; }
 struct Mock : SocketClass {
 	struct Packet { std::vector<unsigned char> Data; IPXAddressClass From; };
 	Mock * Other = nullptr;
+	std::vector<Mock *> Network;
 	std::deque<Packet> Inbox;
 	IPXAddressClass Address;
 	bool FailOpen = false, Drop = false, Opened = false;
@@ -27,7 +28,12 @@ struct Mock : SocketClass {
 	TransferResult Send_To(void const * data,int size,IPXAddressClass const & to) override {
 		++Sends; LastDestination = to;
 		auto p=static_cast<unsigned char const *>(data);
-		if (!Drop && Other && !(size > 146 && p[146] == DropStage)) Other->Inbox.push_back({{p,p+size},Address});
+		if (!Drop && !(size > 146 && p[146] == DropStage)) {
+			if (Other) Other->Inbox.push_back({{p,p+size},Address});
+			for (auto * target : Network)
+				if (target->Address.Get_IP() == to.Get_IP())
+					target->Inbox.push_back({{p,p+size},Address});
+		}
 		return {SocketError::NONE,size};
 	}
 	TransferResult Receive_From(void * data,int size,IPXAddressClass & from) override {
@@ -63,7 +69,7 @@ int main() {
 	settle();
 	assert(browser.Map == "map01.map" && browser.Seed == 123);
 	browser.Set_Available(true); settle();
-	assert(server.Remote.Name == "Guest" && browser.Remote.Name == "Host");
+	assert(server.Roster()[1].Info.Name == "Guest" && browser.Remote.Name == "Host");
 	server.Set_Ready(true); browser.Set_Ready(true); settle();
 	assert(server.Both_Ready() && browser.Both_Ready());
 	browser.Set_Ready(false); browser.Set_Ready(true);
@@ -77,7 +83,7 @@ int main() {
 	server.Set_Ready(true); browser.Set_Ready(true); settle();
 	assert(server.Both_Ready());
 	assert(browser.Set_Player("Guest2", "GDI")); settle();
-	assert(!server.Local.Ready && !browser.Local.Ready && server.Remote.Name == "Guest2");
+	assert(!server.Local.Ready && !browser.Local.Ready && server.Roster()[1].Info.Name == "Guest2");
 	server.Set_Ready(true); browser.Set_Ready(true); settle();
 	assert(browser.Both_Ready());
 	// Reordered state must not undo a newer profile or setup.
@@ -137,6 +143,119 @@ int main() {
 		assert(cp->Sends == sends && directClient.Hosts.empty());
 		assert(directClient.Open(false, 77, false));
 		directClient.Tick(920000); assert(cp->Sends == sends);
+	}
+	{
+		auto hs = std::make_unique<Mock>();
+		auto * hp = hs.get();
+		AndroidLanProbe lobby(std::move(hs));
+		assert(lobby.Open(true, 100, false));
+		hp->Address.Set_Address(0x047100cbU, Socket_Network_Port(AndroidLanProbe::PORT));
+		assert(lobby.Set_Player("Host", "GDI", std::string(32, 'a')));
+		assert(lobby.Set_Map("eight.map", 80, 8));
+		lobby.Set_Content(content);
+		std::vector<std::unique_ptr<AndroidLanProbe>> clients;
+		std::vector<Mock *> sockets;
+		for (uint32_t i = 0; i < 8; ++i) {
+			auto socket = std::make_unique<Mock>();
+			auto * peer = socket.get();
+			clients.push_back(std::make_unique<AndroidLanProbe>(std::move(socket)));
+			auto & client = *clients.back();
+			assert(client.Open(false, 101 + i, false));
+			peer->Address.Set_Address(20 + i, Socket_Network_Port(50000 + i));
+			peer->Network = {hp};
+			hp->Network.push_back(peer);
+			sockets.push_back(peer);
+			assert(client.Set_Player("Guest" + std::to_string(i), "Nod", i == 6 ? std::string() : std::string(32, char('0' + i))));
+			client.Set_Content(content);
+			assert(client.Join_Address("203.0.113.4"));
+		}
+		uint64_t tick = 1000;
+		auto pump = [&](int rounds) {
+			for (int i = 0; i < rounds; ++i, tick += 300) {
+				for (auto const & client : clients) client->Tick(tick);
+				lobby.Tick(tick);
+			}
+		};
+		pump(10);
+		assert(lobby.Roster().size() == 8 && !clients.back()->Connected);
+		assert(!lobby.Set_Spawn(8));
+		assert(lobby.Set_Spawn(0));
+		assert(clients[0]->Set_Spawn(0)); // Both pick before seeing the other choice.
+		pump(10);
+		assert(!lobby.Spawns_Available() && !clients[1]->Spawns_Available());
+		assert(!clients[1]->Set_Spawn(0));
+		assert(clients[0]->Set_Spawn(1));
+		assert(clients[1]->Set_Spawn(2));
+		pump(10);
+		assert(lobby.Spawns_Available());
+		for (size_t i = 0; i < 7; ++i)
+			for (auto const & seat : clients[i]->Roster())
+				assert(seat.Info.Spawn == (seat.Slot < 3 ? int(seat.Slot) : -1));
+		assert(!lobby.Set_Map("small.map", 20, 4));
+		assert(lobby.Set_Team_Colour(2, 4));
+		assert(clients[0]->Set_Team_Colour(2, 4));
+		assert(!clients[0]->Set_Team_Colour(10, 0));
+		assert(!clients[0]->Set_Team_Colour(0, 9));
+		pump(10);
+		assert(!lobby.Colours_Available());
+		assert(!clients[1]->Colours_Available());
+		assert(clients[0]->Set_Team_Colour(2, 6));
+		pump(10);
+		std::vector<unsigned char> colours;
+		assert(lobby.Resolve_Colours(colours));
+		assert(colours[0] == 4 && colours[1] == 6);
+		for (size_t i = 0; i < 7; ++i) {
+			std::vector<unsigned char> peerColours;
+			assert(clients[i]->Resolve_Colours(peerColours) && peerColours == colours);
+			for (auto const & seat : clients[i]->Roster())
+				{
+				assert(seat.Info.Team == (seat.Slot < 2 ? 2 : 0));
+				auto const expectedProfile = seat.Slot == 0 ? std::string(32, 'a')
+					: seat.Slot == 7 ? std::string() : std::string(32, char('0' + seat.Slot - 1));
+				assert(seat.Info.Profile == expectedProfile);
+			}
+		}
+		for (size_t i = 1; i < 7; ++i)
+			assert(clients[i]->Set_Team_Colour(AndroidLanProbe::SPECTATOR, AndroidLanProbe::AUTO_COLOUR));
+		pump(10);
+		assert(lobby.Playing_Count() == 2 && lobby.Roster().size() == 8);
+		assert(clients[1]->Local.Spawn == -1 && !clients[1]->Set_Spawn(2));
+		assert(lobby.Set_Map("two.map", 81, 2));
+		pump(10);
+		for (auto const & seat : lobby.Roster()) assert(seat.Info.Spawn == -1);
+		for (size_t i = 0; i < 7; ++i) {
+			assert(clients[i]->Playing_Count() == 2);
+			assert(clients[i]->Valid_Player_Count());
+		}
+		assert(clients[1]->Set_Team_Colour(0, AndroidLanProbe::AUTO_COLOUR));
+		pump(10);
+		assert(!lobby.Valid_Player_Count() && !lobby.Request_Start());
+		assert(clients[1]->Set_Team_Colour(AndroidLanProbe::SPECTATOR, AndroidLanProbe::AUTO_COLOUR));
+		pump(10);
+		assert(lobby.Valid_Player_Count());
+		lobby.Set_Available(true);
+		for (size_t i = 0; i < 7; ++i) {
+			assert(clients[i]->Roster().size() == 8);
+			assert(clients[i]->Local_Slot() == i + 1);
+			clients[i]->Set_Available(true);
+		}
+		pump(10);
+		lobby.Set_Ready(true);
+		for (size_t i = 0; i < 6; ++i) clients[i]->Set_Ready(true);
+		pump(10);
+		assert(!lobby.Request_Start());
+		clients[6]->Set_Ready(true);
+		pump(10);
+		assert(lobby.Request_Start());
+		assert(!lobby.Set_Team_Colour(3, 7));
+		sockets[6]->DropStage = 4;
+		pump(10);
+		assert(!lobby.Launch_Ready());
+		sockets[6]->DropStage = -1;
+		pump(10);
+		assert(lobby.Launch_Ready());
+		for (size_t i = 0; i < 7; ++i) assert(clients[i]->Launch_Ready());
+		puts("PASS: eight-player roster, full lobby, map capacity, all-ready and delayed launch acknowledgment");
 	}
 	puts("PASS: direct IPv4 join, invalid addresses, long-uptime initial join, timeout without broadcasts");
 	puts("PASS: lobby, content mismatch, readiness, launch request/commit/ack loss recovery, frozen setup, timeout, ordering, malformed packets, bind failure");

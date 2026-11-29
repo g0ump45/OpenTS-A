@@ -1,6 +1,7 @@
 package com.opents.game;
 
 import android.app.NativeActivity;
+import android.graphics.Bitmap;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
@@ -10,13 +11,28 @@ import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 
 public class GameActivity extends NativeActivity {
-    private boolean systemPointerHidden;
-    public void setSystemPointerHidden(boolean hidden) {
-        runOnUiThread(() -> {
-            systemPointerHidden = hidden;
-            if (!isFinishing() && !isDestroyed()) applyPointer(getWindow().getDecorView(),
-                PointerIcon.getSystemIcon(this, hidden ? PointerIcon.TYPE_NULL : PointerIcon.TYPE_DEFAULT));
-        });
+    public String roomDirectoryRequest(String method, String id, String token, String name,
+            String map, int protocol, int players, int capacity) {
+        if (method.startsWith("PROFILE_")) {
+            return PublicProfile.request(this, method, name);
+        }
+        return RoomDirectory.request(method, id, token, name, map, protocol, players, capacity);
+    }
+
+    public GameRelay openGameRelay(String origin, String room, String token, String joinKey, boolean host) {
+        return new GameRelay(this, BuildConfig.GAME_RELAY_URL, room, token, joinKey, host);
+    }
+
+    public boolean hasGameRelay() { return !BuildConfig.GAME_RELAY_URL.isEmpty(); }
+
+    private PointerIcon transparentPointer;
+
+    private void hideSystemPointer() {
+        if (transparentPointer == null) {
+            Bitmap blank = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888);
+            transparentPointer = PointerIcon.create(blank, 0, 0);
+        }
+        applyPointer(getWindow().getDecorView(), transparentPointer);
     }
     private void applyPointer(View view, PointerIcon icon) {
         view.setPointerIcon(icon);
@@ -28,16 +44,18 @@ public class GameActivity extends NativeActivity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         hideSystemBars();
+        hideSystemPointer();
     }
 
     @Override protected void onResume() {
         super.onResume();
         hideSystemBars();
+        hideSystemPointer();
     }
 
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
-        if (focused) { hideSystemBars(); setSystemPointerHidden(systemPointerHidden); }
+        if (focused) { hideSystemBars(); hideSystemPointer(); }
     }
 
     private void hideSystemBars() {

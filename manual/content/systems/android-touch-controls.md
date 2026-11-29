@@ -39,9 +39,9 @@ starting in the battlefield. Box selection and double-tap gestures are always en
 
 ## Tactical shortcuts
 
-Tap **[+]** to open groups 1â€“9. Hold a number for half a second and release to assign selected units; tap it to recall the group. Tap **[-]** to fold the panel away or **Base** to centre on your base. Dragging away, adding a finger or cancelling the touch cancels the shortcut.
+Tap **Groups +** to open groups 1â€“9. Hold a number for half a second and release to assign selected units; tap it to recall the group. Tap **Groups -** to collapse the panel. **Base** stays available in either state and centres the camera. Assigned groups show a green indicator. Dragging away, adding a finger or cancelling the touch cancels the shortcut.
 
-In **Touch Controls**, cycle **Tactical shortcuts** between Bottom (default), Top and Hidden. Buttons stay fixed during zoom and are disabled during videos, menus and scripted input locks.
+In **Touch Controls**, cycle **Tactical shortcuts** between Bottom (default), Top and Hidden. The panel sits beside the production sidebar and uses its artwork. Buttons stay fixed during zoom and are disabled during videos, menus and scripted input locks.
 
 ## Persistence
 

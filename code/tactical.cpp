@@ -11,6 +11,9 @@
  * disclaimers apply; see LICENSE.md.
  ******************************************************************************/
 
+#ifdef __ANDROID__
+#include "android_video.h"
+#endif
 #include "always.h"
 
 #include "tactical.h"
@@ -1750,7 +1753,6 @@ void Tactical::Set_View_Dimensions(Rect const & dimensions)
 void Tactical::Set_Tactical_Position(Point2D const & point)
 {
 	Point2D clamped = Clamp_Pixel_To_Tactical(point);
-	DebugString("[TACTICAL-POS] request=(%d,%d) clamped=(%d,%d) rect=(%d,%d,%d,%d)\n", point.X, point.Y, clamped.X, clamped.Y, TacticalDimensions.X, TacticalDimensions.Y, TacticalDimensions.Width, TacticalDimensions.Height);
 	TacticalCoord = clamped;
 	DesiredTacticalCoord = clamped;
 	Update_Visible_Cells();
@@ -2551,6 +2553,17 @@ void Tactical::Tactical_Position_Limits(Point2D & minimum, Point2D & maximum)
 
 	minimum.Y = TacticalRect.Height / 2 + (ISO_TILE_PIXEL_H >> 1) * (Map.PlayRect.Width + 2 * Map.LocalRect.Y - 5);
 	maximum.Y = minimum.Y + ISO_TILE_PIXEL_H * (2 * Map.LocalRect.Height + 9) / 2 - TacticalRect.Height;
+#ifdef __ANDROID__
+	if (ScenarioActive) {
+		double const zoom = Android_Video_Get_Zoom();
+		int const hiddenWidth = TacticalRect.Width - std::max(1, int(TacticalRect.Width / zoom));
+		int const hiddenHeight = TacticalRect.Height - std::max(1, int(TacticalRect.Height / zoom));
+		minimum.X -= hiddenWidth / 2;
+		maximum.X += hiddenWidth - hiddenWidth / 2;
+		minimum.Y -= hiddenHeight / 2;
+		maximum.Y += hiddenHeight - hiddenHeight / 2;
+	}
+#endif
 }
 
 
@@ -2796,6 +2809,7 @@ void Tactical::Draw_Objects(bool forced)
 	for (int layer = LAYER_FIRST; layer < LAYER_COUNT; layer++) {
 		for (int index = 0; index < DisplayClass::Layer[layer].Count(); index++) {
 			ObjectClass * obj = DisplayClass::Layer[layer][index];
+			if (!obj) continue;
 			RTTIType rtti = obj->RTTI;
 
 			if (rtti == RTTI_BUILDING || (rtti == RTTI_TERRAIN && !((TerrainClass *)obj)->Is_Animating())) {
@@ -3193,7 +3207,8 @@ FacingType Tactical::Scroll_Dir(FacingType dir)
 
 	if (newpos != oldpos) {
 		Point2D diff = TacticalCoord - Clamp_Pixel_To_Tactical(newpos);
-		return(_newdir[(diff.Y + 1) * 3 + diff.X + 1]);
+		// A zoom-out can move the camera limits by more than one pixel.
+		return(_newdir[(std::clamp(diff.Y, -1, 1) + 1) * 3 + std::clamp(diff.X, -1, 1) + 1]);
 	}
 	return(dir);
 }

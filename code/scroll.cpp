@@ -167,9 +167,6 @@ void ScrollClass::Serialize(SaveStreamClass & stream)
 #define	EVA_WIDTH		80
 void ScrollClass::AI(KeyNumType &input, Point2D const & xy)
 {
-#ifdef __ANDROID__
-	__android_log_print(ANDROID_LOG_INFO, "OpenTS-ScrollAI", "ScrollClass::AI called input=%d xy=(%d,%d)", input, xy.X, xy.Y);
-#endif
 	Scroll_AI();
 	BASECLASS::AI(input, xy);
 }
@@ -562,6 +559,18 @@ void ScrollClass::Scroll_AI(void)
 	}
 	_LastScrollPollTime = now;
 
+#ifdef __ANDROID__
+	static unsigned int lastRightTrace = 0;
+	if (Keyboard->AndroidHardwareKeys[VK_RBUTTON].load() && now - lastRightTrace >= 500) {
+		Point2D const pointer = MouseCursor->Get_Mouse_Point() - TacticalRect.Top_Left();
+		__android_log_print(ANDROID_LOG_INFO, "OpenTS-MousePan",
+			"latch=%d ignore=%d tactical=%d rubber=%d coast=%d drag=%d dx=%d dy=%d dt=%.2f",
+			IsMouseDown, IgnoreInput, int(TacticalActive), IsRubberBand, IsCoastScrollAllowed,
+			IsDragOperation, pointer.X - RightPressPoint.X, pointer.Y - RightPressPoint.Y, _ScrollFraction);
+		lastRightTrace = now;
+	}
+#endif
+
 	if (!IgnoreInput) {
 		Point2D tacti = TacticalRect.Top_Left();
 		Point2D mouse = MouseCursor->Get_Mouse_Point();
@@ -593,9 +602,6 @@ void ScrollClass::Scroll_AI(void)
 #endif
 
 		if (IsMouseDown == true) {
-#ifdef __ANDROID__
-                        __android_log_print(ANDROID_LOG_INFO, "OpenTS-Drag", "IsMouseDown=1 LeftDown=%d", Keyboard->Down(KN_LMOUSE));
-#endif
 			if (Keyboard->Down(KN_LMOUSE)) {
 #ifdef __ANDROID__
 				if (!AndroidControls.SelectionBox.load()) {
@@ -656,9 +662,6 @@ bool ScrollClass::Is_Scrolling(void) const
 /// </summary>
 void ScrollClass::Message_Handler(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
 {
-#ifdef __ANDROID__
-	__android_log_print(ANDROID_LOG_INFO, "OpenTS-Tactical", "msg=%u Tactical=%d Scenario=%d Game=%d Map=%p Mouse=%p Dialog=%d Ignore=%d", message, TacticalActive, ScenarioActive, GameActive, TacticalMap, MouseCursor, SpecialDialog, IgnoreInput);
-#endif
 	if (!TacticalActive) {
 		return;
 	}
@@ -725,9 +728,6 @@ void ScrollClass::Message_Handler(HWND hwnd, UINT message, WPARAM wParam, LPARAM
 
 		case WM_LBUTTONUP:
 			if (IsMouseDown == true) {
-#ifdef __ANDROID__
-                        __android_log_print(ANDROID_LOG_INFO, "OpenTS-Drag", "IsMouseDown=1 LeftDown=%d", Keyboard->Down(KN_LMOUSE));
-#endif
 
 				POINTS pts = MAKEPOINTS(lParam);
 				point.X = pts.x - TacticalRect.X;
@@ -757,9 +757,6 @@ void ScrollClass::Message_Handler(HWND hwnd, UINT message, WPARAM wParam, LPARAM
 
 		case WM_RBUTTONUP:
 			if (IsMouseDown == true) {
-#ifdef __ANDROID__
-                        __android_log_print(ANDROID_LOG_INFO, "OpenTS-Drag", "IsMouseDown=1 LeftDown=%d", Keyboard->Down(KN_LMOUSE));
-#endif
 				Map.Mouse_Right_Release(point);
 				BASECLASS::Abort_Drag_Select();
 				IsMouseDown = false;

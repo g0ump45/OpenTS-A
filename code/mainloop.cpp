@@ -37,6 +37,7 @@
 #include "fog.h"
 #include "globals.h"
 #ifdef __ANDROID__
+#include "android_lan_game.h"
 #include "android_shortcuts.h"
 #include "android_controls.h"
 #include "init.h"
@@ -344,6 +345,13 @@ bool Main_Loop(void)
 
 	Call_Back();
 
+#ifdef __ANDROID__
+	Android_LAN_Record_Start();
+	if (PlayerWins && PlayerLoses) Android_LAN_Record_Result("draw", "completed");
+	else if (PlayerWins) Android_LAN_Record_Result("win", "completed");
+	else if (PlayerLoses) Android_LAN_Record_Result("loss", "completed");
+	else if (PlayerAborts) Android_LAN_Record_Result("unresolved", "aborted");
+#endif
 	bool done = false;
 	if (PlayerWins || PlayerLoses || PlayerRestarts || PlayerAborts) {
 		Unlock_Scenario_Input();

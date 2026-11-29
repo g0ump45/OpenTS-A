@@ -33,7 +33,7 @@ Modern Touch is the enabled default; saved control adjustments remain compatible
 | Hold a production icon for 0.5 seconds, then release | Pause production; repeat to cancel |
 | Touch near a battlefield edge | Scroll, when enabled |
 
-Tap **[+]** on the battlefield for groups 1-9. Tap a number to recall it or hold it for half a second and release to assign selected units. **Base** centres the camera. Set the panel to Bottom, Top or Hidden in Touch Controls.
+Tap **Groups +** beside the production sidebar for groups 1-9. Tap a number to recall it or hold it for half a second and release to assign selected units. **Base** centres the camera. Set the panel to Bottom, Top or Hidden in Touch Controls.
 
 USB and Bluetooth mice/keyboards use physical clicks, drag selection and standard game shortcuts. The mouse wheel zooms the battlefield. Shift/Ctrl/Alt combinations and US-layout text entry are supported; touch controls remain available.
 

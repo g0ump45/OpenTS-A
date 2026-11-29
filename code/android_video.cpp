@@ -167,7 +167,6 @@ double Android_Video_Get_Zoom(void)
 
 void Android_Video_Set_Window(ANativeWindow * window)
 {
-        DebugString("ANDROID VIDEO: locking window mutex\n");
 std::lock_guard<std::mutex> lock(AndroidWindowMutex);
 
         if (window != nullptr) {
@@ -252,6 +251,14 @@ void Android_Video_Zoom_Battlefield(Surface * surface)
 	int const crop_x = tactical_x + (TacticalRect.Width - crop_width) / 2;
 	int const crop_y = TacticalRect.Y + (TacticalRect.Height - crop_height) / 2;
 	static std::vector<std::uint16_t> crop;
+	static std::vector<int> sourceColumns;
+	static int previousCropWidth = 0;
+	if (sourceColumns.size() != size_t(TacticalRect.Width) || previousCropWidth != crop_width) {
+		sourceColumns.resize(TacticalRect.Width);
+		for (int x = 0; x < TacticalRect.Width; ++x)
+			sourceColumns[x] = x * crop_width / TacticalRect.Width;
+		previousCropWidth = crop_width;
+	}
 	crop.resize(static_cast<size_t>(crop_width) * crop_height);
 	auto * pixels = static_cast<std::uint16_t *>(surface->Lock());
 	if (pixels == nullptr) return;
@@ -259,11 +266,17 @@ void Android_Video_Zoom_Battlefield(Surface * surface)
 	for (int y = 0; y < crop_height; ++y) {
 		std::copy_n(pixels + (crop_y + y) * stride + crop_x, crop_width, crop.data() + y * crop_width);
 	}
+	int previousSourceY = -1;
 	for (int y = 0; y < TacticalRect.Height; ++y) {
 		auto * row = pixels + (TacticalRect.Y + y) * stride + tactical_x;
-		auto const * source = crop.data() + (y * crop_height / TacticalRect.Height) * crop_width;
-		for (int x = 0; x < TacticalRect.Width; ++x) {
-			row[x] = source[x * crop_width / TacticalRect.Width];
+		int const sourceY = y * crop_height / TacticalRect.Height;
+		if (sourceY == previousSourceY) {
+			std::copy_n(row - stride, TacticalRect.Width, row);
+		} else {
+			auto const * source = crop.data() + sourceY * crop_width;
+			for (int x = 0; x < TacticalRect.Width; ++x)
+				row[x] = source[sourceColumns[x]];
+			previousSourceY = sourceY;
 		}
 	}
 	surface->Unlock();
@@ -279,7 +292,6 @@ void Android_Video_Present(void const * pixels, int width, int height, int pitch
 
 ANativeWindow * window = nullptr;
 {
-        DebugString("ANDROID VIDEO: locking window mutex\n");
 std::lock_guard<std::mutex> lock(AndroidWindowMutex);
         window = AndroidWindow;
         if (window != nullptr) {
@@ -314,28 +326,38 @@ if (ANativeWindow_lock(window, &buffer, nullptr) != 0 || buffer.bits == nullptr)
 	int const offset_x = (dest_width - scaled_width) / 2;
 	int const offset_y = (dest_height - scaled_height) / 2;
 
-	static unsigned int present_probe = 0;
-	if ((present_probe++ % 30U) == 0U) {
-		DebugString("[FMV-PRESENT] src=%dx%d pitch=%d dst=%dx%d stride=%d format=%d scaled=%dx%d offset=%d,%d\n",
-			width, height, pitch, dest_width, dest_height, buffer.stride, buffer.format,
-			scaled_width, scaled_height, offset_x, offset_y);
-	}
-
 	if (buffer.format == WINDOW_FORMAT_RGB_565) {
 		auto * destination = static_cast<std::uint16_t *>(buffer.bits);
-		for (int y = 0; y < dest_height; ++y) {
-			std::fill_n(destination + y * buffer.stride, dest_width, 0);
-		}
-
 		auto const * source = static_cast<std::uint8_t const *>(pixels) + view.y * pitch + view.x * 2;
-		for (int y = 0; y < scaled_height; ++y) {
-			auto const * source_row = reinterpret_cast<std::uint16_t const *>(source + (y * view.height / scaled_height) * pitch);
-			auto * destination_row = destination + (y + offset_y) * buffer.stride + offset_x;
-			for (int x = 0; x < scaled_width; ++x) {
-				destination_row[x] = source_row[x * view.width / scaled_width];
-			}
+		static std::vector<int> columns;
+		static int lastViewWidth = 0;
+		if (columns.size() != size_t(scaled_width) || lastViewWidth != view.width) {
+			columns.resize(scaled_width);
+			for (int x = 0; x < scaled_width; ++x) columns[x] = x * view.width / scaled_width;
+			lastViewWidth = view.width;
 		}
-
+		int previousSourceY = -1;
+		for (int y = 0; y < dest_height; ++y) {
+			auto * row = destination + y * buffer.stride;
+			int const visibleY = y - offset_y;
+			if (visibleY < 0 || visibleY >= scaled_height) {
+				std::fill_n(row, dest_width, 0);
+				continue;
+			}
+			int const sourceY = visibleY * view.height / scaled_height;
+			std::fill_n(row, offset_x, 0);
+			std::fill_n(row + offset_x + scaled_width, dest_width - offset_x - scaled_width, 0);
+			auto * scaled = row + offset_x;
+			auto const * sourceRow = reinterpret_cast<std::uint16_t const *>(source + sourceY * pitch);
+			if (sourceY == previousSourceY) {
+				std::copy_n(scaled - buffer.stride, scaled_width, scaled);
+			} else if (scaled_width == view.width) {
+				std::copy_n(sourceRow, scaled_width, scaled);
+			} else {
+				for (int x = 0; x < scaled_width; ++x) scaled[x] = sourceRow[columns[x]];
+			}
+			previousSourceY = sourceY;
+		}
 
         Android_Cursor_Draw(destination, buffer.stride, dest_width, dest_height,
             view.width, view.height, scaled_width, scaled_height, offset_x, offset_y, battlefield);

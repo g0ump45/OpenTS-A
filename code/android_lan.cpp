@@ -5,6 +5,10 @@
 #include <cstring>
 
 namespace {
+constexpr size_t PROFILE_SIZE = 32;
+constexpr size_t STATE_SIZE = 177 + PROFILE_SIZE;
+constexpr size_t SEAT_SIZE = 65 + PROFILE_SIZE;
+constexpr size_t SNAPSHOT_SIZE = STATE_SIZE + 3 + 7 * SEAT_SIZE;
 bool Same(IPXAddressClass const & a, IPXAddressClass const & b)
 {
 	return a.Get_IP() == b.Get_IP() && a.Get_Port() == b.Get_Port();
@@ -26,6 +30,33 @@ bool Valid_Text(std::string const & value, size_t capacity)
 		&& std::all_of(value.begin(), value.end(), [](unsigned char c) { return c >= 32 && c <= 126; });
 }
 
+bool Valid_Profile(std::string const & id)
+{
+	return id.empty() || (id.size() == PROFILE_SIZE &&
+		std::all_of(id.begin(), id.end(), [](unsigned char c) {
+			return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+		}));
+}
+
+bool Read_Profile(unsigned char const * bytes, std::string & id)
+{
+	if (std::all_of(bytes, bytes + PROFILE_SIZE, [](unsigned char c) { return c == 0; })) return true;
+	id.assign(reinterpret_cast<char const *>(bytes), PROFILE_SIZE);
+	return Valid_Profile(id);
+}
+
+unsigned char Player_Choices(AndroidLanProbe::Player const & player)
+{
+	return (player.Team << 4) | player.Colour;
+}
+
+bool Read_Choices(unsigned char value, AndroidLanProbe::Player & player)
+{
+	player.Team = value >> 4;
+	player.Colour = value & 15;
+	return player.Team <= AndroidLanProbe::SPECTATOR && player.Colour <= AndroidLanProbe::AUTO_COLOUR;
+}
+
 bool Read_Text(unsigned char const * p, size_t capacity, std::string & out)
 {
 	auto end = std::find(p, p + capacity, 0);
@@ -44,6 +75,7 @@ bool AndroidLanProbe::Open(bool host, uint32_t nonce, bool discovery)
 	Hosts.clear(); Broadcasts.clear(); Connected = Joining = Active = false;
 	Discovery = discovery; Hosting = host; Nonce = nonce; LastSend = LastPeer = Now = 0;
 	LastLobby = 0; Revision = host ? 1 : 0; Sequence = RemoteSequence = AcknowledgedSequence = 0;
+	Guests.clear(); HostRoster.clear(); Slot = 0; Capacity = MAX_SEATS;
 	Local = {}; Remote = {}; Map.clear(); Seed = 0; Credits = 10000;
 	Content = {}; RemoteContent = {}; LaunchStage = 0;
 	if (!Socket->Open(host ? PORT : 0) || (Discovery && !Socket->Set_Broadcast(true))) {
@@ -62,7 +94,7 @@ bool AndroidLanProbe::Open(bool host, uint32_t nonce, bool discovery)
 
 bool AndroidLanProbe::Send(unsigned char type, uint32_t nonce, IPXAddressClass const & to)
 {
-	unsigned char bytes[12] = {'O','T','L','P',4,type,0,0,0,0,0,0};
+	unsigned char bytes[12] = {'O','T','L','P',PROTOCOL,type,0,0,0,0,0,0};
 	for (int i = 0; i < 4; ++i) bytes[8+i] = static_cast<unsigned char>(nonce >> (24 - 8*i));
 	auto const result = Socket->Send_To(bytes, sizeof(bytes), to);
 	return result.Error == SocketError::NONE && result.Length == sizeof(bytes);
@@ -70,8 +102,14 @@ bool AndroidLanProbe::Send(unsigned char type, uint32_t nonce, IPXAddressClass c
 
 void AndroidLanProbe::Join(size_t index)
 {
-	if (!Active || Hosting || index >= Hosts.size()) return;
-	Peer = Hosts[index].Address; Joining = true; Connected = false;
+	if (!Active || Hosting || Connected || Joining || index >= Hosts.size()) return;
+	Join_Peer(Hosts[index].Address);
+}
+
+void AndroidLanProbe::Join_Peer(IPXAddressClass const & address)
+{
+	if (!Active || Hosting || Connected || Joining) return;
+	Peer = address; Joining = true; Connected = false;
 	LastPeer = Now; LastSend = 0;
 	Status = "Connecting to " + std::string(Peer.As_String());
 }
@@ -107,31 +145,46 @@ void AndroidLanProbe::Tick(uint64_t now)
 	if (Joining && LastPeer == 0) LastPeer = now;
 	if (!Hosting && (LastSend == 0 || now - LastSend >= 1000)) {
 		if (Joining) Send(3, Nonce, Peer);
-		else if (Discovery) for (auto const & address : Broadcasts) Send(1, Nonce, address);
+		else if (Discovery && !Connected) for (auto const & address : Broadcasts) Send(1, Nonce, address);
 		LastSend = now;
 	}
 	// Bound work even when another host floods the socket.
 	for (int count = 0; count < 32; ++count) {
-		unsigned char bytes[256]; IPXAddressClass from;
+		unsigned char bytes[SNAPSHOT_SIZE + 1]; IPXAddressClass from;
 		auto const result = Socket->Receive_From(bytes, sizeof(bytes), from);
 		if (result.Error == SocketError::WOULD_BLOCK) break;
 		if (result.Error != SocketError::NONE) { Socket->Clear_Error(); break; }
-		if (result.Length < 12 || memcmp(bytes, "OTLP", 4) || bytes[4] != 4 || bytes[6] || bytes[7]) continue;
+		if (result.Length < 12 || memcmp(bytes, "OTLP", 4) || bytes[4] != PROTOCOL || bytes[6] || bytes[7]) continue;
 		uint32_t nonce = 0;
 		for (int i = 8; i < 12; ++i) nonce = (nonce << 8) | bytes[i];
+		auto guest = std::find_if(Guests.begin(), Guests.end(), [&](Guest const & member) {
+			return Same(member.SeatInfo.Address, from) && member.Nonce == nonce;
+		});
 		if (bytes[5] == (Hosting ? 5 : 6)) {
-			if (result.Length == 176 && Connected && Same(Peer, from)
-				&& nonce == (Hosting ? PeerNonce : Nonce)) Receive_Lobby(bytes);
+			if (Hosting && result.Length == STATE_SIZE && guest != Guests.end()) Receive_Lobby(bytes, &*guest);
+			if (!Hosting && result.Length == SNAPSHOT_SIZE && Connected && Same(Peer, from) && nonce == Nonce)
+				Receive_Lobby(bytes, nullptr);
 			continue;
 		}
 		if (result.Length != 12) continue;
 		if (Hosting) {
-			if (bytes[5] == 1 && !Connected) Send(2, nonce, from);
-			else if (bytes[5] == 3 && (!Connected || (Same(Peer, from) && PeerNonce == nonce))) {
-				if (Send(4, nonce, from)) {
-					Peer = from; PeerNonce = nonce; Connected = true; LastPeer = now;
-					Status = "Connected: " + std::string(Peer.As_String());
-				}
+			if (bytes[5] == 1 && !Starting() && Guests.size() + 1 < MAX_SEATS) Send(2, nonce, from);
+			if (bytes[5] != 3) continue;
+			if (guest != Guests.end()) { Send(4, nonce, from); continue; }
+			if (Starting() || Guests.size() + 1 >= MAX_SEATS) continue;
+			// Gameplay uses a fixed port, so each peer must have a distinct IPv4 address.
+			if (std::any_of(Guests.begin(), Guests.end(), [&](Guest const & member) {
+				return member.SeatInfo.Address.Get_IP() == from.Get_IP();
+			})) continue;
+			size_t slot = 1;
+			while (std::any_of(Guests.begin(), Guests.end(), [&](Guest const & member) {
+				return member.SeatInfo.Slot == slot;
+			})) ++slot;
+			if (Send(4, nonce, from)) {
+				Guests.push_back({{{}, from, slot}, nonce, 0, 0, now});
+				Connected = true;
+				Status = "Lobby open";
+				Invalidate();
 			}
 		} else if (nonce == Nonce) {
 			if (bytes[5] == 2 && Discovery && !Joining && from.Get_Port() == Socket_Network_Port(PORT)) {
@@ -139,18 +192,27 @@ void AndroidLanProbe::Tick(uint64_t now)
 				if (found != Hosts.end()) found->Seen = now;
 				else if (Hosts.size() < 5) Hosts.push_back({from, now});
 			} else if (bytes[5] == 4 && Joining && Same(Peer, from)) {
-				Connected = true; LastPeer = now;
+				Connected = true; Joining = false; LastPeer = now;
 				Status = "Connected: " + std::string(Peer.As_String());
 			}
 		}
 	}
 	Hosts.erase(std::remove_if(Hosts.begin(), Hosts.end(), [&](Host const & h) { return now - h.Seen > 5000; }), Hosts.end());
-	if ((Connected || Joining) && now - LastPeer > (LaunchStage == 4 ? 120000u : 5000u)) {
+	if (Hosting) {
+		auto expired = std::remove_if(Guests.begin(), Guests.end(), [&](Guest const & member) {
+			return now - member.Seen > (Launch_Ready() ? 120000u : 5000u);
+		});
+		if (expired != Guests.end()) {
+			Guests.erase(expired, Guests.end());
+			Connected = !Guests.empty();
+			Status = "A player disconnected.";
+			Invalidate();
+		}
+	} else if ((Connected || Joining) && now - LastPeer > (LaunchStage == 4 ? 120000u : 5000u)) {
 		Connected = Joining = false;
 		Remote = {}; RemoteSequence = AcknowledgedSequence = 0; Local.Ready = false;
 		RemoteContent = {}; LaunchStage = 0;
-		if (Hosting) Invalidate();
-		else { Revision = 0; Map.clear(); Local.Available = false; }
+		Revision = 0; Map.clear(); Local.Available = false; HostRoster.clear();
 		Status = Hosting ? "Player disconnected. Waiting..." : (Discovery ? "Connection timed out. Searching..." : "Timed out. Back and check IP / port forwarding.");
 	}
 	if (Connected && (LastLobby == 0 || now - LastLobby >= 250)) {
@@ -162,29 +224,39 @@ void AndroidLanProbe::Tick(uint64_t now)
 void AndroidLanProbe::Invalidate()
 {
 	LaunchStage = 0;
-	if (Hosting) ++Revision;
+	if (Hosting) {
+		++Revision;
+		for (auto & guest : Guests) {
+			guest.SeatInfo.Info.Ready = false;
+			guest.Stage = 0;
+		}
+	}
 	Local.Ready = Remote.Ready = false;
 	++Sequence; LastLobby = 0;
 }
 
 
-bool AndroidLanProbe::Set_Player(std::string const & name, std::string const & side)
+bool AndroidLanProbe::Set_Player(std::string const & name, std::string const & side, std::string const & profile)
 {
 	if (Starting()) return false;
-	if (!Valid_Text(name, 24) || !Valid_Text(side, 32)) return false;
-	if (Local.Name != name || Local.Side != side) {
-		Local.Name = name; Local.Side = side; Invalidate();
+	if (!Valid_Text(name, 24) || !Valid_Text(side, 32) || !Valid_Profile(profile)) return false;
+	if (Local.Name != name || Local.Side != side || Local.Profile != profile) {
+		Local.Name = name; Local.Side = side; Local.Profile = profile; Invalidate();
 	}
 	return true;
 }
 
 
-bool AndroidLanProbe::Set_Map(std::string const & map, uint32_t seed)
+bool AndroidLanProbe::Set_Map(std::string const & map, uint32_t seed, size_t capacity)
 {
 	if (Starting()) return false;
-	if (!Hosting || !Valid_Text(map, 64)) return false;
+	if (!Hosting || capacity < 2 || capacity > MAX_SEATS || capacity < Playing_Count() || !Valid_Text(map, 64)) return false;
 	if (Map != map || Seed != seed) {
-		Map = map; Seed = seed; Local.Available = false; Remote.Available = false; Invalidate();
+		if (Map != map) {
+			Local.Spawn = -1;
+			for (auto & guest : Guests) guest.SeatInfo.Info.Spawn = -1;
+		}
+		Capacity = capacity; Map = map; Seed = seed; Local.Available = false; Remote.Available = false; Invalidate();
 	}
 	return true;
 }
@@ -211,16 +283,105 @@ void AndroidLanProbe::Set_Available(bool available)
 }
 
 
+bool AndroidLanProbe::Set_Team_Colour(unsigned char team, unsigned char colour)
+{
+	if (Starting() || team > SPECTATOR || colour > AUTO_COLOUR) return false;
+	if (Local.Team != team || Local.Colour != colour) {
+		Local.Team = team;
+		Local.Colour = colour;
+		if (team == SPECTATOR) Local.Spawn = -1;
+		Invalidate();
+	}
+	return true;
+}
+
+bool AndroidLanProbe::Set_Spawn(int spot)
+{
+	if (Starting() || Local.Team == SPECTATOR || spot < -1 || spot >= int(MAX_SEATS)) return false;
+	if (spot >= 0) {
+		for (auto const & seat : Roster())
+			if (seat.Slot != Slot && seat.Info.Spawn == spot) return false;
+	}
+	if (Local.Spawn != spot) {
+		Local.Spawn = spot;
+		Invalidate();
+	}
+	return true;
+}
+
+bool AndroidLanProbe::Spawns_Available() const
+{
+	std::array<bool, MAX_SEATS> occupied{};
+	for (auto const & seat : Roster()) {
+		int const spot = seat.Info.Spawn;
+		if (spot < 0) continue;
+		if (occupied[spot]) return false;
+		occupied[spot] = true;
+	}
+	return true;
+}
+
+bool AndroidLanProbe::Resolve_Colours(std::vector<unsigned char> & colours) const
+{
+	auto roster = Roster();
+	std::sort(roster.begin(), roster.end(), [](Seat const & a, Seat const & b) { return a.Slot < b.Slot; });
+	colours.assign(MAX_SEATS, AUTO_COLOUR);
+	std::array<bool, MAX_SEATS> used{};
+	for (auto const & seat : roster) {
+		auto const colour = seat.Info.Colour;
+		if (colour == AUTO_COLOUR) continue;
+		if (used[colour]) return false;
+		used[colour] = true;
+		colours[seat.Slot] = colour;
+	}
+	for (auto const & seat : roster) {
+		if (seat.Info.Colour != AUTO_COLOUR) continue;
+		auto free = std::find(used.begin(), used.end(), false);
+		if (free == used.end()) return false;
+		colours[seat.Slot] = static_cast<unsigned char>(free - used.begin());
+		*free = true;
+	}
+	return true;
+}
+
+bool AndroidLanProbe::Colours_Available() const
+{
+	std::vector<unsigned char> colours;
+	return Resolve_Colours(colours);
+}
+
 void AndroidLanProbe::Set_Ready(bool ready)
 {
 	if (Starting()) return;
-	ready = ready && Connected && Local.Available && Compatible() && !Map.empty() && Revision != 0;
+	ready = ready && Connected && Local.Available && Compatible() && Colours_Available() && !Map.empty() && Revision != 0;
 	if (Local.Ready != ready) { Local.Ready = ready; ++Sequence; LastLobby = 0; }
 }
 
 
+size_t AndroidLanProbe::Playing_Count() const
+{
+	auto const roster = Roster();
+	return std::count_if(roster.begin(), roster.end(), [](Seat const & seat) {
+		return seat.Info.Team != SPECTATOR;
+	});
+}
+
+bool AndroidLanProbe::Valid_Player_Count() const
+{
+	size_t const players = Playing_Count();
+	return players >= 2 && players <= Capacity;
+}
+
 bool AndroidLanProbe::Both_Ready() const
 {
+	if (!Valid_Player_Count()) return false;
+	if (!Colours_Available() || !Spawns_Available()) return false;
+	if (Hosting) {
+		return Connected && Local.Ready && Local.Available && Compatible()
+			&& std::all_of(Guests.begin(), Guests.end(), [&](Guest const & guest) {
+				return guest.SeatInfo.Info.Ready && guest.SeatInfo.Info.Available && guest.Ack == Sequence;
+			});
+	}
 	return Connected && Local.Ready && Remote.Ready && Local.Available && Remote.Available
 		&& Compatible() && AcknowledgedSequence == Sequence;
 }
@@ -234,7 +395,11 @@ void AndroidLanProbe::Set_Content(std::array<unsigned char, 20> const & digest)
 
 bool AndroidLanProbe::Compatible() const
 {
-	return Content != std::array<unsigned char, 20>{} && Content == RemoteContent;
+	if (Content == std::array<unsigned char, 20>{}) return false;
+	if (!Hosting) return Content == RemoteContent;
+	return !Guests.empty() && std::all_of(Guests.begin(), Guests.end(), [&](Guest const & guest) {
+		return guest.Digest == Content;
+	});
 }
 
 
@@ -248,8 +413,8 @@ bool AndroidLanProbe::Request_Start()
 
 void AndroidLanProbe::Send_Lobby()
 {
-	unsigned char bytes[176] = {'O','T','L','P',4,static_cast<unsigned char>(Hosting ? 6 : 5)};
-	Write32(bytes + 8, Hosting ? PeerNonce : Nonce);
+	unsigned char bytes[SNAPSHOT_SIZE] = {'O','T','L','P',PROTOCOL,static_cast<unsigned char>(Hosting ? 6 : 5)};
+	Write32(bytes + 8, Nonce);
 	Write32(bytes + 12, Revision); Write32(bytes + 16, Sequence);
 	bytes[20] = Local.Ready; bytes[21] = Local.Available;
 	memcpy(bytes + 22, Local.Name.data(), Local.Name.size());
@@ -257,56 +422,151 @@ void AndroidLanProbe::Send_Lobby()
 	memcpy(bytes + 78, Map.data(), Map.size()); Write32(bytes + 142, Seed);
 	Write32(bytes + 148, RemoteSequence);
 	bytes[146] = LaunchStage;
+	bytes[147] = Player_Choices(Local);
 	std::copy(Content.begin(), Content.end(), bytes + 152);
 	Write32(bytes + 172, Credits);
-	Socket->Send_To(bytes, sizeof(bytes), Peer);
+	memcpy(bytes + 176, Local.Profile.data(), Local.Profile.size());
+	bytes[STATE_SIZE - 1] = Local.Spawn + 1;
+	if (!Hosting) {
+		Socket->Send_To(bytes, STATE_SIZE, Peer);
+		return;
+	}
+	bytes[STATE_SIZE] = static_cast<unsigned char>(Capacity);
+	for (auto const & guest : Guests) {
+		Write32(bytes + 8, guest.Nonce);
+		Write32(bytes + 148, guest.Sequence);
+		bytes[STATE_SIZE + 1] = static_cast<unsigned char>(guest.SeatInfo.Slot);
+		bytes[STATE_SIZE + 2] = 0;
+		for (auto const & other : Guests) {
+			if (other.SeatInfo.Slot == guest.SeatInfo.Slot) continue;
+			auto * entry = bytes + STATE_SIZE + 3 + SEAT_SIZE * bytes[STATE_SIZE + 2]++;
+			auto const & seat = other.SeatInfo;
+			std::fill(entry, entry + SEAT_SIZE, 0);
+			entry[0] = static_cast<unsigned char>(seat.Slot);
+			Write32(entry + 1, seat.Address.Get_IP());
+			entry[5] = seat.Info.Ready;
+			entry[6] = seat.Info.Available;
+			memcpy(entry + 7, seat.Info.Name.data(), seat.Info.Name.size());
+			memcpy(entry + 31, seat.Info.Side.data(), seat.Info.Side.size());
+			entry[63] = Player_Choices(seat.Info);
+			memcpy(entry + 64, seat.Info.Profile.data(), seat.Info.Profile.size());
+			entry[SEAT_SIZE - 1] = seat.Info.Spawn + 1;
+		}
+		Socket->Send_To(bytes, sizeof(bytes), guest.SeatInfo.Address);
+	}
 }
 
 
-void AndroidLanProbe::Receive_Lobby(unsigned char const * bytes)
+void AndroidLanProbe::Receive_Lobby(unsigned char const * bytes, Guest * guest)
 {
 	Player player;
 	std::string map;
 	uint32_t const credits = Read32(bytes + 172);
 	if (credits < 2500 || credits > 10000 || credits % 500 != 0
-		|| bytes[20] > 1 || bytes[21] > 1 || bytes[146] > 4 || bytes[147]
+		|| bytes[20] > 1 || bytes[21] > 1 || bytes[146] > 4 || !Read_Choices(bytes[147], player)
 		|| !Read_Text(bytes + 22, 24, player.Name) || !Read_Text(bytes + 46, 32, player.Side)
-		|| !Read_Text(bytes + 78, 64, map)) return;
+		|| !Read_Text(bytes + 78, 64, map) || !Read_Profile(bytes + 176, player.Profile)) return;
+	if (bytes[STATE_SIZE - 1] > MAX_SEATS) return;
+	player.Spawn = player.Team == SPECTATOR ? -1 : int(bytes[STATE_SIZE - 1]) - 1;
 	uint32_t const revision = Read32(bytes + 12), sequence = Read32(bytes + 16);
-	if (sequence < RemoteSequence || revision == 0 || Read32(bytes + 148) > Sequence) return;
-	if (Hosting) {
-		if (revision > Revision) return;
-		if (player.Name != Remote.Name || player.Side != Remote.Side) Invalidate();
-		player.Available = bytes[21] && revision == Revision && map == Map && Read32(bytes + 142) == Seed && credits == Credits;
-		player.Ready = bytes[20] && player.Available;
-	} else {
-		if (revision < Revision) return;
-		if (revision != Revision) {
-			Local.Ready = false; ++Sequence; LastLobby = 0;
-			if (map != Map) Local.Available = false;
-		}
-		Revision = revision; Map = map; Seed = Read32(bytes + 142); Credits = credits;
-		player.Available = bytes[21]; player.Ready = bytes[20] && player.Available;
-	}
-	Remote = std::move(player); RemoteSequence = sequence;
-	AcknowledgedSequence = std::max(AcknowledgedSequence, Read32(bytes + 148));
+	if (revision == 0 || Read32(bytes + 148) > Sequence) return;
 	std::array<unsigned char, 20> digest;
 	std::copy(bytes + 152, bytes + 172, digest.begin());
+	if (guest) {
+		if (sequence < guest->Sequence || revision > Revision) return;
+		auto & info = guest->SeatInfo.Info;
+		if (map != Map) player.Spawn = -1;
+		if (player.Name != info.Name || player.Side != info.Side || player.Team != info.Team
+			|| player.Colour != info.Colour || player.Spawn != info.Spawn || player.Profile != info.Profile || digest != guest->Digest) Invalidate();
+		player.Available = bytes[21] && revision == Revision && map == Map
+			&& Read32(bytes + 142) == Seed && credits == Credits && digest == Content;
+		player.Ready = bytes[20] && player.Available;
+		if (info.Ready != player.Ready || info.Available != player.Available) {
+			++Sequence;
+			LastLobby = 0;
+		}
+		info = std::move(player);
+		guest->Sequence = sequence;
+		guest->Ack = Read32(bytes + 148);
+		guest->Stage = revision == Revision ? bytes[146] : 0;
+		guest->Digest = digest;
+		guest->Seen = Now;
+		Advance_Start();
+		return;
+	}
+
+	if (sequence < RemoteSequence || revision < Revision) return;
+	size_t const capacity = bytes[STATE_SIZE], slot = bytes[STATE_SIZE + 1], count = bytes[STATE_SIZE + 2];
+	if (capacity < 2 || capacity > MAX_SEATS || slot == 0 || slot >= MAX_SEATS || count + 2 > MAX_SEATS) return;
+	std::vector<Seat> roster;
+	bool occupied[MAX_SEATS]{};
+	occupied[0] = occupied[slot] = true;
+	for (size_t i = 0; i < count; ++i) {
+		auto const * entry = bytes + STATE_SIZE + 3 + i * SEAT_SIZE;
+		size_t const index = entry[0];
+		uint32_t const ip = Read32(entry + 1);
+		if (index >= MAX_SEATS || occupied[index] || !ip || entry[5] > 1 || entry[6] > 1) return;
+		Player info;
+		if (!Read_Choices(entry[63], info) || !Read_Profile(entry + 64, info.Profile)) return;
+		if (entry[7] && !Read_Text(entry + 7, 24, info.Name)) return;
+		if (entry[31] && !Read_Text(entry + 31, 32, info.Side)) return;
+		if (entry[SEAT_SIZE - 1] > MAX_SEATS) return;
+		info.Spawn = info.Team == SPECTATOR ? -1 : int(entry[SEAT_SIZE - 1]) - 1;
+		info.Ready = entry[5]; info.Available = entry[6];
+		roster.push_back({std::move(info), IPXAddressClass(ip, 0), index});
+		occupied[index] = true;
+	}
+	if (revision != Revision) {
+		Local.Ready = false; ++Sequence; LastLobby = 0;
+		if (map != Map) { Local.Available = false; Local.Spawn = -1; }
+	}
+	Revision = revision; Map = map; Seed = Read32(bytes + 142); Credits = credits;
+	Capacity = capacity; Slot = slot; HostRoster = std::move(roster);
+	player.Available = bytes[21]; player.Ready = bytes[20] && player.Available;
+	Remote = std::move(player); RemoteSequence = sequence;
+	AcknowledgedSequence = std::max(AcknowledgedSequence, Read32(bytes + 148));
+	LastPeer = Now;
 	if (RemoteContent != digest) {
 		RemoteContent = digest;
 		Invalidate();
 	}
 	if (!Compatible()) { Local.Ready = Remote.Ready = false; LaunchStage = 0; }
-	bool const ready = Connected && Local.Ready && Remote.Ready && Local.Available && Remote.Available && Compatible();
+	bool const ready = Connected && Local.Ready && Remote.Ready && Local.Available && Remote.Available && Compatible() && Colours_Available() && Valid_Player_Count();
 	if (Starting() && !Launch_Ready() && !ready) { Invalidate(); return; }
 	unsigned char next = LaunchStage;
-	if (Hosting) {
-		if (LaunchStage == 1 && bytes[146] == 2 && ready) next = 3;
-		if (LaunchStage == 3 && bytes[146] == 4 && ready) next = 4;
-	} else {
-		if (LaunchStage == 0 && bytes[146] == 1 && ready) next = 2;
-		if (LaunchStage == 2 && bytes[146] == 3 && ready) next = 4;
-		if (LaunchStage == 2 && bytes[146] == 0) { next = 0; Local.Ready = false; }
-	}
+	if (LaunchStage == 0 && bytes[146] == 1 && ready) next = 2;
+	if (LaunchStage == 2 && bytes[146] == 3 && ready) next = 4;
+	if (LaunchStage == 2 && bytes[146] == 0) { next = 0; Local.Ready = false; }
 	if (next != LaunchStage) { LaunchStage = next; ++Sequence; LastLobby = 0; }
+}
+
+void AndroidLanProbe::Advance_Start()
+{
+	if (LaunchStage == 0 || Launch_Ready()) return;
+	if (!Local.Ready || !Compatible() || !Valid_Player_Count() || !Colours_Available() || std::any_of(Guests.begin(), Guests.end(), [](Guest const & guest) {
+		return !guest.SeatInfo.Info.Ready;
+	})) {
+		Invalidate();
+		return;
+	}
+	unsigned char const expected = LaunchStage == 1 ? 2 : 4;
+	if (std::all_of(Guests.begin(), Guests.end(), [&](Guest const & guest) {
+		return guest.Stage == expected && guest.Ack == Sequence;
+	})) {
+		LaunchStage = expected == 2 ? 3 : 4;
+		++Sequence;
+		LastLobby = 0;
+	}
+}
+
+std::vector<AndroidLanProbe::Seat> AndroidLanProbe::Roster() const
+{
+	std::vector<Seat> roster{{Local, {}, Slot}};
+	if (Hosting) {
+		for (auto const & guest : Guests) roster.push_back(guest.SeatInfo);
+	} else if (Connected) {
+		roster.push_back({Remote, Peer, 0});
+		roster.insert(roster.end(), HostRoster.begin(), HostRoster.end());
+	}
+	return roster;
 }

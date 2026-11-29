@@ -73,6 +73,9 @@
  *   Check_Mirror -- Checks mirror memory                                  *
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
+#ifdef __ANDROID__
+#include "android_lan_game.h"
+#endif
 #include "always.h"
 #ifdef __ANDROID__
 #include <android/log.h>
@@ -1518,7 +1521,11 @@ static void Generate_Real_Timing_Event(void)
 	NetTiming::TimingCensus const census = Session.Network_Timing_Census(frame);
 	unsigned int const desired_frame_rate = NetTiming::Select_Desired_Frame_Rate(census,
 		static_cast<unsigned int>(std::clamp(Session.DesiredFrameRate, 1, 60)), static_cast<unsigned int>(Game_Speed_Frame_Rate()));
-	NetTiming::TimingEvaluation const evaluation = Session.Evaluate_Network_Timing(census, desired_frame_rate, frame);
+	auto timing_census = census;
+#ifdef __ANDROID__
+	if (Android_LAN_Uses_Relay()) timing_census = NetTiming::With_Relay_Jitter_Reserve(census);
+#endif
+	NetTiming::TimingEvaluation const evaluation = Session.Evaluate_Network_Timing(timing_census, desired_frame_rate, frame);
 	if (evaluation.Evaluated) {
 		DebugString("Network timing evaluation at frame %u: %u of %u reports fresh, worst process %u ms, RTT %u ms%s, wait %u ms, %u fps -> %s %u/%u\n",
 			frame, census.FreshProcessReports, census.ActivePlayers, (unsigned int)census.WorstProcessMilliseconds, (unsigned int)census.WorstRoundTrip,

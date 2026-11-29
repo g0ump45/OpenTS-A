@@ -1,6 +1,7 @@
 #pragma once
 
 #ifdef __ANDROID__
+#include <string>
 template<class T> class DynamicVectorClass;
 class Surface;
 void Android_Show_Import_Button(bool visible);
@@ -16,4 +17,7 @@ bool Android_Localized_Menu(void);
 int Android_Shell_Menu(char const * section, DynamicVectorClass<int> const & disabled);
 int Android_Main_Menu(void);
 bool Android_Has_Saved_Games(void);
+
+std::string Android_Room_Request(std::string const & method, std::string const & id, std::string const & token,
+    std::string const & name, std::string const & map, int protocol, int players, int capacity);
 #endif

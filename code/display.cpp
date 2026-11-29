@@ -948,23 +948,14 @@ void DisplayClass::Submit(ObjectClass const * object)
  *=============================================================================================*/
 void DisplayClass::Remove(ObjectClass const * object)
 {
-	assert(object != 0);
-	assert(object->IsActive);
+	assert(object != nullptr);
+	if (!object || object->Layer == LAYER_NONE) return;
 
-	if (object) {
-		if (object->Layer != LAYER_NONE) {
-			if (Layer[object->Layer].Delete((ObjectClass *)object)) {
-				((ObjectClass *)object)->Layer = LAYER_NONE;
-			}
-
-			if (object->Layer != LAYER_NONE) {
-				for (int l = LAYER_FIRST; l < LAYER_COUNT; l++) {
-					while (Layer[l].Delete((ObjectClass *)object)) { } // delete all instances
-				}
-				((ObjectClass *)object)->Layer = LAYER_NONE;
-			}
-		}
+	// Purge every occurrence before the object can be destroyed.
+	for (int layer = LAYER_FIRST; layer < LAYER_COUNT; ++layer) {
+		while (Layer[layer].Delete(const_cast<ObjectClass *>(object))) {}
 	}
+	const_cast<ObjectClass *>(object)->Layer = LAYER_NONE;
 }
 
 

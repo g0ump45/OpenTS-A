@@ -279,6 +279,20 @@ namespace NetTiming
 	}
 
 
+	// Relay transports can briefly hold newer packets behind an older one.
+	// Reserve a bounded scheduling margin when the observed wait exceeds normal jitter.
+	TimingCensus With_Relay_Jitter_Reserve(TimingCensus census)
+	{
+		constexpr Milliseconds normalWait = 200;
+		constexpr Milliseconds maximumReserve = 250;
+		if (census.FreshRoundTripReports && census.WorstStallMilliseconds > normalWait) {
+			Milliseconds const extra = std::min(maximumReserve, (census.WorstStallMilliseconds - normalWait) / 2);
+			census.WorstRoundTrip = static_cast<Milliseconds>(std::min<std::uint64_t>(
+				std::numeric_limits<Milliseconds>::max(), std::uint64_t(census.WorstRoundTrip) + extra));
+		}
+		return(census);
+	}
+
 	/// <summary>Uses two early reports before settling on the normal cadence.</summary>
 	bool Report_Is_Due(std::uint32_t elapsed_frames)
 	{

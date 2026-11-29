@@ -49,7 +49,17 @@
 #include "android_video.h"
 #include "android_controls.h"
 #include "android_shortcuts.h"
-#include "textbtn.h"
+#include "_convert.h"
+#include "dialog.h"
+#include "draw.h"
+#include "font.h"
+#include "scheme.h"
+#include "shapeset.h"
+#include "sidebar.h"
+#include "techno.h"
+#include "house.h"
+#include <array>
+#include <optional>
 #include "globals.h"
 #include "win.h"
 #include "movies.h"
@@ -82,6 +92,74 @@
 #include "bench.hh"
 
 #include <algorithm>
+
+#ifdef __ANDROID__
+namespace {
+void Draw_Shortcut_Panel(touch_shortcuts::Layout const & layout)
+{
+	using namespace touch_shortcuts;
+	auto & surface = *VisibleSurface;
+	Rect const frame(layout.x - Rim, layout.panel_top(), 2 * Step + Size + 2 * Rim, layout.panel_height());
+	surface.Fill_Rect(frame, DSurface::Build_Hicolor_Pixel(13, 19, 13));
+
+	auto const * art = SidebarClass::SidebarMiddleShape;
+	std::optional<DSurface> sample;
+	if (art && SidebarDrawer && art->Get_Width() >= SidebarClass::SIDE_WIDTH && art->Get_Height() >= Size) {
+		sample.emplace(art->Get_Width(), art->Get_Height());
+		if (sample->Get_Buffer()) {
+			sample->Fill(DSurface::Build_Hicolor_Pixel(13, 19, 13));
+			Draw_Shape(*sample, *SidebarDrawer, art, 0, Point2D(0, 0), sample->Get_Rect(), SHAPE_WIN_REL);
+			surface.Blit_From(Rect(frame.X, frame.Y, frame.Width, Rim), *sample, Rect(0, 0, frame.Width, Rim));
+			surface.Blit_From(Rect(frame.X, frame.Y + frame.Height - Rim, frame.Width, Rim), *sample,
+				Rect(0, sample->Get_Height() - Rim, frame.Width, Rim));
+			for (int y = 0; y < frame.Height; y += sample->Get_Height()) {
+				int const height = std::min(sample->Get_Height(), frame.Height - y);
+				surface.Blit_From(Rect(frame.X, frame.Y + y, Rim, height), *sample, Rect(0, 0, Rim, height));
+				surface.Blit_From(Rect(frame.X + frame.Width - Rim, frame.Y + y, Rim, height), *sample,
+					Rect(SidebarClass::SIDE_WIDTH - Rim, 0, Rim, height));
+			}
+		} else {
+			sample.reset();
+		}
+	}
+
+	std::array<bool, 9> assigned{};
+	if (layout.expanded) {
+		for (int i = 0; i < Technos.Count(); ++i) {
+			auto const * unit = Technos[i];
+			if (unit && !unit->IsInLimbo && unit->House && unit->House->Is_Player_Control() &&
+				unit->Group >= 0 && unit->Group < int(assigned.size())) {
+				assigned[unit->Group] = true;
+			}
+		}
+	}
+	for (int id = layout.expanded ? 1 : Groups; id <= Base; ++id) {
+		Rect const slot(layout.left(id), layout.top(id), layout.width(id), Size);
+		if (sample) {
+			// Sample only the centre of a production cell, away from its dividers.
+			constexpr int cellInterior = 56;
+			for (int offset = 0; offset < slot.Width; offset += cellInterior) {
+				int const width = std::min(cellInterior, slot.Width - offset);
+				surface.Blit_From(Rect(slot.X + offset, slot.Y, width, Size), *sample,
+					Rect(SidebarClass::COLUMN_ONE_X + 5, 0, width, Size));
+			}
+		}
+		surface.Draw_Rect(slot, DSurface::Build_Hicolor_Pixel(114, 115, 95));
+		bool const occupied = id < Groups && assigned[id - 1];
+		if (occupied) {
+			surface.Fill_Rect(Rect(slot.X + 4, slot.Y + 4, 3, 3), DSurface::Build_Hicolor_Pixel(139, 218, 78));
+		}
+		std::string const label = id == Groups ? (layout.expanded ? "Groups -" : "Groups +") :
+			id == Base ? "Base" : std::to_string(id);
+		auto * scheme = Fetch_Scheme_By_Name(occupied ? "Green" : DEFAULT_GADGET_SCHEME);
+		if (!scheme || !scheme->Converter) continue;
+		Simple_Text_Print(label.c_str(), surface, slot,
+			Point2D(slot.Width / 2, (slot.Height - Font_From_TPF(TPF_BUTTON)->Get_Height()) / 2),
+			scheme, TBLACK, TPF_BUTTON, PURPLE);
+	}
+}
+}
+#endif
 
 void Multiplayer_Debug_Print(void);
 
@@ -620,15 +698,12 @@ void Update_Visible_Surface(Surface *surface, Rect *rect)
 			SpecialDialog == SDLG_NONE && !(Scen && Scen->IsInputLocked) && !AndroidMenuActive.load() && !Movie_Is_Playing();
 		int left = Options.IsSidebarOnRight ? TacticalRect.X : SidebarRect.Width;
 		bool bottom = placement == 1;
-		auto layout = panel.frame(show, left + (TacticalRect.Width - 3 * Step) / 2,
+		int const panel_width = 2 * Step + Size + 2 * Rim;
+		int const x = Options.IsSidebarOnRight ? left + TacticalRect.Width - panel_width + Rim : left + Rim;
+		auto layout = panel.frame(show, x,
 			bottom ? TacticalRect.Y + TacticalRect.Height - Size - 8 : TacticalRect.Y + 8,
 			bottom ? -1 : 1);
-		if (show) for (int id = layout.expanded ? 1 : Groups; id <= Base; ++id) {
-			std::string label = id == Groups ? (layout.expanded ? "[-]" : "[+]") :
-				id == Base ? "Base" : std::to_string(id);
-			TextButtonClass button(0, label.c_str(), TPF_BUTTON, layout.left(id), layout.top(id), Size, Size, false, false);
-			button.Draw_Me(true);
-		}
+		if (show) Draw_Shortcut_Panel(layout);
 		LogicalSurface = previous;
 	}
 #endif

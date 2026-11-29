@@ -128,6 +128,8 @@ namespace NetTiming
 		bool RequiresConservativeTiming = false;
 	};
 
+	TimingCensus With_Relay_Jitter_Reserve(TimingCensus census);
+
 	class TimingReportCensus
 	{
 		public:

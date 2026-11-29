@@ -7,6 +7,9 @@
 #include "android_controls.h"
 #include "android_lan.h"
 #include "android_lan_game.h"
+#include "android_relay_socket.h"
+#include <future>
+#include <thread>
 #include "rules.h"
 #include <chrono>
 #include <functional>
@@ -52,6 +55,7 @@
 #include "scheme.h"
 #include "convert.h"
 #include "palette.h"
+#include "preview.h"
 #include "rgb.h"
 #include "techno.h"
 #include "theme.h"
@@ -180,7 +184,8 @@ public:
 	Menu & operator=(Menu const &) = delete;
 
 	int Show(char const * title, std::vector<Choice> const & choices,
-		std::vector<std::string> const & lines = {}, bool compact = false, std::function<bool()> poll = {}, bool numeric_input = false)
+		std::vector<std::string> const & lines = {}, bool compact = false, std::function<bool()> poll = {}, bool numeric_input = false,
+		std::function<void(int)> decorate = {})
 	{
 		int const ox = (HiddenSurface->Get_Width() - 640) / 2;
 		if (!numeric_input) Keyboard->Clear();
@@ -197,6 +202,7 @@ public:
 			MenuButton line(0, lines[i].c_str(), TPF_BUTTON, 108 + ox, 78 + int(i) * 20, 424, 20, false, true);
 			line.Draw_Me(true);
 		}
+		if (decorate) decorate(ox);
 		std::vector<std::unique_ptr<TextButtonClass>> buttons;
 		GadgetClass * list = nullptr;
 		for (Choice const & item : choices) {
@@ -251,16 +257,241 @@ public:
 	}
 };
 
+std::string Room_Token(size_t length)
+{
+	std::random_device random;
+	std::string token;
+	for (size_t i = 0; i < length; ++i) token += "0123456789abcdef"[random() & 15];
+	return token;
+}
+
+std::string Browse_Public_Rooms(Menu & menu)
+{
+	for (;;) {
+		auto request = std::async(std::launch::async, [] {
+			return Android_Room_Request("GET", "", "", "", "", AndroidLanProbe::PROTOCOL, 0, 0);
+		});
+		int const loading = menu.Show("Public Rooms", {{1, "Back", 220, 390, 200}},
+			{"Loading public rooms..."}, false, [&] {
+				return request.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+			});
+		if (loading >= 0) return {};
+		std::string const data = request.get();
+		if (!data.empty() && data.front() == '!') {
+			menu.Message("Public Rooms", data.c_str() + 1);
+			return {};
+		}
+		std::vector<std::string> addresses;
+		std::vector<std::string> labels;
+		std::istringstream entries(data);
+		std::string entry;
+		while (std::getline(entries, entry)) {
+			auto const separator = entry.find('\t');
+			if (separator == std::string::npos) continue;
+			addresses.push_back(entry.substr(0, separator));
+			labels.push_back(entry.substr(separator + 1, 46));
+		}
+		size_t offset = 0;
+		for (;;) {
+			std::vector<Choice> choices{{1, "Back", 125, 390, 120}, {2, "Refresh", 260, 390, 120},
+				{3, "Next", 395, 390, 120, !labels.empty()}};
+			for (size_t index = offset; index < labels.size() && index < offset + 5; ++index)
+				choices.push_back({100 + int(index), labels[index], 100, 145 + int(index - offset) * 43, 440});
+			int const selected = menu.Show("Public Rooms", choices, {labels.empty() ?
+				"No compatible rooms with open seats." : "Select a room to join."});
+			if (selected == 0 || selected == 1) return {};
+			if (selected == 2) break;
+			if (selected == 3) offset = offset + 5 < labels.size() ? offset + 5 : 0;
+			if (selected >= 100 && size_t(selected - 100) < addresses.size()) return addresses[selected - 100];
+		}
+	}
+}
+
+constexpr std::array<char const *, AndroidLanProbe::MAX_SEATS + 1> Lobby_Colours{
+	"Gold", "Red", "Blue", "Green", "Orange", "Cyan", "Purple", "Pink", "Auto"
+};
+
+std::string Lobby_Team(unsigned char team)
+{
+	return team == AndroidLanProbe::SPECTATOR ? "Spectator" : team == 0 ? "None" : std::to_string(team);
+}
+
+std::string Request_Profile(Menu & menu, std::string const & operation, std::string name = {}, std::function<void()> tick = {})
+{
+	auto request = std::async(std::launch::async, [operation, name] {
+		return Android_Room_Request(operation, "", "", name, "", 0, 0, 0);
+	});
+	menu.Show("Public Profile", {{1, "Please wait", 220, 390, 200, false}}, {"Contacting the profile service..."}, false, [&] {
+		if (tick) tick();
+		return request.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+	});
+	return request.get();
+}
+
+void Public_Profile_Menu(Menu & menu)
+{
+	std::string data = Request_Profile(menu, "PROFILE_GET");
+	std::string name;
+	for (;;) {
+		std::vector<std::string> lines;
+		if (!data.empty() && data.front() == '!') {
+			lines.push_back(data.substr(1));
+		} else {
+			std::string line;
+			std::istringstream input(data);
+			while (std::getline(input, line)) lines.push_back(std::move(line));
+			if (!lines.empty()) name = lines.front();
+		}
+		size_t offset = 0;
+		for (;;) {
+			std::vector<std::string> visible;
+			for (size_t i = offset; i < lines.size() && i < offset + 13; ++i) visible.push_back(lines[i].substr(0, 58));
+			int result = menu.Show("Public Profile", {{5, "Create Profile", 100, 355, 210}, {1, "Edit Name", 320, 355, 210, !name.empty()},
+				{2, "Refresh", 105, 395, 135}, {3, "Next", 250, 395, 135, lines.size() > 13},
+				{4, "Back", 395, 395, 135}}, visible);
+			if (result == 0 || result == 4) return;
+			if (result == 3) { offset = offset + 13 < lines.size() ? offset + 13 : 0; continue; }
+			if (result == 2) { data = Request_Profile(menu, "PROFILE_GET"); break; }
+			if (result != 1 && result != 5) continue;
+			bool const create = result == 5;
+			std::string draft = create ? "" : name;
+			std::string const keys = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+			for (;;) {
+				std::vector<Choice> choices;
+				for (size_t i = 0; i < keys.size(); ++i)
+					choices.push_back({100 + int(i), std::string(1, keys[i]), 110 + int(i % 9) * 47, 130 + int(i / 9) * 43, 42});
+				choices.insert(choices.end(), {{1, "Delete", 110, 320, 100}, {2, "Space", 215, 320, 100},
+					{3, "Save", 320, 320, 100, draft.find_first_not_of(' ') != std::string::npos}, {4, "Back", 425, 320, 100}});
+				int const key = menu.Show("Profile Name", choices, {draft.empty() ? "Choose a public display name" : draft});
+				if (key == 0 || key == 4) break;
+				if (key == 1 && !draft.empty()) draft.pop_back();
+				if (draft.size() < 23 && key >= 100 && size_t(key - 100) < keys.size()) draft += keys[key - 100];
+				if (draft.size() < 23 && key == 2) draft += ' ';
+				if (key == 3) {
+					auto result = Request_Profile(menu, create ? "PROFILE_CREATE" : "PROFILE_SAVE", draft);
+					if (!result.empty()) menu.Message("Public Profile", result.c_str() + 1);
+					else data = Request_Profile(menu, "PROFILE_GET");
+					break;
+				}
+			}
+			break;
+		}
+	}
+}
+
+void Lobby_Profile(Menu & menu, std::string const & id, std::function<void()> tick, std::function<bool()> starting)
+{
+	auto data = Request_Profile(menu, "PROFILE_LOOKUP", id, tick);
+	std::vector<std::string> lines;
+	if (!data.empty() && data.front() == '!') {
+		lines.push_back(data.substr(1));
+	} else {
+		std::istringstream input(data);
+		std::string line;
+		while (std::getline(input, line)) lines.push_back(line.substr(0, 58));
+	}
+	for (size_t offset = 0; !starting();) {
+		size_t const end = std::min(offset + 14, lines.size());
+		int const action = menu.Show("Player Stats", {{1, "Back", 110, 395, 200},
+			{2, "Next", 330, 395, 200, lines.size() > 14}},
+			std::vector<std::string>(lines.begin() + offset, lines.begin() + end), false,
+			[&] { tick(); return starting(); });
+		if (action != 2) return;
+		offset = end < lines.size() ? end : 0;
+	}
+}
+
+struct Lobby_Map_Preview {
+	std::string File;
+	Rect Bounds;
+	std::array<int, AndroidLanProbe::MAX_SEATS> Waypoints{};
+	int Width = 0;
+	MapPreviewClass Picture;
+	bool HasPicture = false;
+
+	void Load(std::string const & filename)
+	{
+		File = filename;
+		HasPicture = false;
+		Waypoints.fill(0);
+		Width = 0;
+		if (filename.empty()) return;
+		CCFileClass file(filename.c_str());
+		CCINIClass ini;
+		if (!ini.Load(file, false)) return;
+		auto const map = ini.Get_Rect("Map", "Size", Rect(0, 0, 0, 0));
+		Width = map.Width;
+		Bounds = ini.Get_Rect("Map", "LocalSize", Rect(0, 0, map.Width, map.Height * 2));
+		if (Width <= 0 || Width > 1024 || Bounds.Width <= 0 || Bounds.Width > 1024
+			|| Bounds.Height <= 0 || Bounds.Height > 2048) { Width = 0; return; }
+		for (size_t i = 0; i < Waypoints.size(); ++i) {
+			int const cell = ini.Get_Int("Waypoints", std::to_string(i).c_str(), 0);
+			if (cell > 0) Waypoints[i] = cell;
+		}
+		auto const size = ini.Get_Rect("Preview", "Size", Rect(0, 0, 0, 0));
+		HasPicture = size.Width > 0 && size.Width <= 512 && size.Height > 0 && size.Height <= 512
+			&& ini.Is_Present("PreviewPack") && Picture.Read_INI(ini);
+	}
+
+	void Draw(Rect area, AndroidLanProbe const & probe)
+	{
+		LogicalSurface->Fill_Rect(area, DSurface::Build_Hicolor_Pixel(18, 30, 26));
+		if (Bounds.Width <= 0 || Bounds.Height <= 0 || Width <= 0) return;
+		auto * picture = HasPicture ? Picture.Get_Preview_Surface() : nullptr;
+		int const width = picture ? picture->Get_Width() : Bounds.Width * 2;
+		int const height = picture ? picture->Get_Height() : Bounds.Height;
+		int const w = std::max(1, std::min(area.Width, area.Height * width / height));
+		int const h = std::max(1, std::min(area.Height, area.Width * height / width));
+		Rect const frame(area.X + (area.Width - w) / 2, area.Y + (area.Height - h) / 2, w, h);
+		if (picture) {
+			picture->Lock();
+			LogicalSurface->Lock();
+			for (int y = 0; y < h; ++y)
+				for (int x = 0; x < w; ++x)
+					LogicalSurface->Put_Pixel(Point2D(frame.X + x, frame.Y + y),
+						picture->Get_Pixel(Point2D(x * width / w, y * height / h)));
+			LogicalSurface->Unlock();
+			picture->Unlock();
+		}
+		auto const roster = probe.Roster();
+		std::vector<unsigned char> colours;
+		probe.Resolve_Colours(colours);
+		constexpr int rgb[][3] = {{205,156,25}, {181,37,34}, {38,87,185}, {28,126,54},
+			{180,84,27}, {4,120,135}, {133,58,155}, {169,71,115}, {57,62,55}};
+		for (size_t i = 0; i < Waypoints.size(); ++i) {
+			if (!Waypoints[i]) continue;
+			int const px = Waypoints[i] % 1000, py = Waypoints[i] / 1000;
+			int const u = Width / 2 + ((px - py + (Width & 1)) >> 1) - Bounds.X;
+			int const v = px + py - Width - Bounds.Y;
+			int const x = frame.X + std::clamp(u * w / Bounds.Width, 0, w - 1);
+			int const y = frame.Y + std::clamp(v * h / Bounds.Height, 0, h - 1);
+			auto const seat = std::find_if(roster.begin(), roster.end(), [&](auto const & item) {
+				return item.Info.Spawn == int(i);
+			});
+			auto const colour = seat == roster.end() ? AndroidLanProbe::AUTO_COLOUR : colours[seat->Slot];
+			auto const & shade = rgb[colour];
+			Rect const marker(std::clamp(x - 8, area.X, area.X + area.Width - 16),
+				std::clamp(y - 8, area.Y, area.Y + area.Height - 16), 16, 16);
+			LogicalSurface->Fill_Rect(marker, DSurface::Build_Hicolor_Pixel(shade[0], shade[1], shade[2]));
+			auto const number = std::to_string(i + 1);
+			MenuButton label(0, number.c_str(), TPF_BUTTON, marker.X, marker.Y, 16, 16, false, true);
+			label.Draw_Me(true);
+		}
+	}
+};
+
 bool Local_Network(Menu & menu, bool internet = false)
 {
 	Prepare_Side_Roster();
 	RulesClass::Load_Art_INI();
 	Session.Read_Scenario_Descriptions();
 	std::vector<std::string> maps, names, sides;
+	std::vector<int> capacities;
 	for (int i = 0; i < Session.Scenarios.Count(); ++i) {
 		std::string file = Session.Scenarios[i]->Get_Filename();
 		if (file.size() < 64 && CCFileClass(file.c_str()).Is_Available() && RandomMapWaypointCount(i) >= 2) {
 			maps.push_back(file); names.push_back(Session.Scenarios[i]->Description());
+			capacities.push_back(std::min(8, RandomMapWaypointCount(i)));
 		}
 	}
 	for (int i = 0; i < HouseTypes.Count(); ++i) {
@@ -268,20 +499,64 @@ bool Local_Network(Menu & menu, bool internet = false)
 	}
 	if (maps.empty() || sides.empty()) { menu.Message("Local Wi-Fi", "No installed multiplayer maps or sides."); return false; }
 	for (;;) {
-		int mode = menu.Show(internet ? "Internet - Direct IP" : "Local Wi-Fi", {{1, "Host Lobby", 150, 185, 340},
-			{2, internet ? "Join by IP" : "Find LAN Hosts", 150, 240, 340}, {4, "Connection Help", 150, 295, 340}, {3, "Back", 220, 390, 200}},
-			internet ? std::vector<std::string>{"Both routers: forward UDP 49153 to the phone.", "Host router: also forward UDP 49152.", "Use matching builds and game data."} :
-			std::vector<std::string>{"LAN Match", "Both devices must use this build on the same Wi-Fi.", "1v1: bases, no AI or crates."});
+		int mode = menu.Show(internet ? "Internet Multiplayer" : "Local Wi-Fi", {{1, "Host Lobby", 150, 185, 340},
+			{2, internet ? "Join by IP" : "Find LAN Hosts", 150, 230, 340},
+			{5, "Browse Public Rooms", 150, 275, 340, internet}, {6, "My Profile", 150, 320, 165, internet}, {4, "Connection Help", internet ? 325 : 150, 320, internet ? 165 : 340}, {3, "Back", 220, 390, 200}},
+			internet ? std::vector<std::string>{"Each player needs inbound UDP 49153.", "Host router: also forward UDP 49152.", "Use matching builds and game data."} :
+			std::vector<std::string>{"LAN Match", "Everyone needs this build and the same Wi-Fi.", "Up to eight players, depending on the map."});
+		if (mode == 6 && internet) { Public_Profile_Menu(menu); continue; }
+		if ((mode == 5 || mode == 6) && !internet) continue;
 		if (mode == 4) {
 			if (!Android_Open_Connection_Help()) menu.Message("Connection Help", "Could not open help.");
 			continue;
 		}
-		if (mode != 1 && mode != 2) return false;
+		if (mode != 1 && mode != 2 && mode != 5) return false;
+		std::string publicAddress;
+		if (mode == 5) {
+			publicAddress = Browse_Public_Rooms(menu);
+			if (publicAddress.empty()) continue;
+			mode = 2;
+		}
+		bool publicRoom = false;
+		if (mode == 1 && internet) {
+			int const visibility = menu.Show("Lobby Visibility", {{1, "Public", 150, 180, 340},
+				{2, "Private", 150, 235, 340}, {3, "Back", 220, 390, 200}},
+				{"Public rooms list your internet IP and lobby name."});
+			if (visibility != 1 && visibility != 2) continue;
+			publicRoom = visibility == 1;
+		}
 		Android_LAN_Reset();
-		auto ownedProbe = std::make_unique<AndroidLanProbe>(Socket_Create_Platform_Socket());
+		std::string roomId, ownerToken;
+		bool const relayHost = publicRoom && Android_Has_Relay();
+		bool const relayGuest = publicAddress.rfind("relay:", 0) == 0;
+		std::shared_ptr<RelayConnection> relay;
+		if (publicRoom) { roomId = Room_Token(32); ownerToken = Room_Token(64); }
+		if (relayHost || relayGuest) {
+			std::string const relayRoom = relayHost ? roomId : publicAddress.substr(6);
+			std::string const joinKey = relayRoom + relayRoom;
+			relay = Android_Open_Relay("", relayRoom, relayHost ? ownerToken : joinKey, joinKey, relayHost);
+			auto const deadline = std::chrono::steady_clock::now() + std::chrono::seconds(8);
+			if (relay) menu.Show("Public Rooms", {{1, "Back", 220, 390, 200}}, {"Connecting to game relay..."}, false,
+				[&] { return relay->Seat() != -1 || std::chrono::steady_clock::now() >= deadline; });
+			if (!relay || !relay->Connected()) {
+				menu.Message("Public Rooms", "Could not open the game relay.");
+				continue;
+			}
+		}
+		std::unique_ptr<SocketClass> socket;
+		if (relay) socket = std::make_unique<RelaySocket>(relay, 0);
+		else socket = Socket_Create_Platform_Socket();
+		auto ownedProbe = std::make_unique<AndroidLanProbe>(std::move(socket));
 		auto & probe = *ownedProbe;
 		if (!probe.Open(mode == 1, std::random_device{}(), !internet)) { menu.Message("Local Wi-Fi", probe.Status.c_str()); continue; }
-		if (internet && mode == 2) {
+		if (relayGuest) {
+			probe.Join_Peer(Relay_Address(0, AndroidLanProbe::PORT));
+		} else if (!publicAddress.empty()) {
+			if (!probe.Join_Address(publicAddress)) {
+				menu.Message("Public Rooms", "This room returned an invalid address.");
+				continue;
+			}
+		} else if (internet && mode == 2) {
 			std::string address;
 			bool joined = false;
 			for (;;) {
@@ -301,94 +576,243 @@ bool Local_Network(Menu & menu, bool internet = false)
 			if (!joined) continue;
 		}
 		size_t selected = 0, side = 0;
-		std::string player = Session.Handle[0] ? Session.Handle : (mode == 1 ? "Host" : "Guest");
-		if (!probe.Set_Player(player, sides[side])) { player = mode == 1 ? "Host" : "Guest"; probe.Set_Player(player, sides[side]); }
-		if (mode == 1) probe.Set_Map(maps[selected], std::random_device{}());
+		std::string const guestName = mode == 1 ? "Host" : "Guest";
+		std::string player = Android_Room_Request("PROFILE_SELECTED", "", "", "", "", 0, 0, 0);
+		std::string profile = Android_Room_Request("PROFILE_ID", "", "", "", "", 0, 0, 0);
+		if (player.empty() || player.front() == '!' || !probe.Set_Player(player, sides[side], profile)) {
+			player = guestName;
+			profile.clear();
+			probe.Set_Player(player, sides[side]);
+		}
+		if (mode == 1) probe.Set_Map(maps[selected], std::random_device{}(), capacities[selected]);
 		bool editing = false, wired = false, wireFailed = false, wireReady = false;
-		std::string draft, hashedMap;
+		std::vector<std::pair<std::string, std::string>> profileChoices;
+		size_t profileOffset = 0;
+		bool pickingSpawn = false;
+		Lobby_Map_Preview preview;
+		std::string hashedMap;
+		std::vector<uint32_t> wiredPeers;
+		uint32_t wiredSeed = 0;
+		std::future<std::string> listing;
+		std::string listingStatus, lastListingState;
+		uint64_t lastListing = 0;
+		bool listed = false;
+		auto closeListing = [&]() {
+			if (!publicRoom) return;
+			std::thread([pending = std::move(listing), listed, roomId, ownerToken]() mutable {
+				if (pending.valid()) listed |= pending.get().empty();
+				if (listed) Android_Room_Request("DELETE", roomId, ownerToken, "", "", 0, 0, 0);
+			}).detach();
+		};
 		auto tick = [&]() {
 			auto now = std::chrono::steady_clock::now().time_since_epoch();
 			uint64_t const ms = std::chrono::duration_cast<std::chrono::milliseconds>(now).count();
 			probe.Tick(ms);
-			if (probe.Connected && !wired && !wireFailed) {
-				wired = Android_LAN_Open_Transport(probe); wireFailed = !wired;
+			auto const roster = probe.Roster();
+			if (listing.valid() && listing.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+				auto status = listing.get();
+				listed |= status.empty();
+				listingStatus = status.empty() ? "Public room listed." : status.substr(1);
 			}
-			if (!probe.Connected && wired) { Android_LAN_Reset(); wired = wireReady = false; }
+			std::string const listingState = player + probe.Map + std::to_string(roster.size()) + std::to_string(probe.Capacity);
+			uint64_t const refresh = listingState == lastListingState ? 30000 : 5000;
+			if (publicRoom && !probe.Starting() && !listing.valid() && (lastListing == 0 || ms - lastListing >= refresh)) {
+				lastListing = ms;
+				lastListingState = listingState;
+				listing = std::async(std::launch::async, [=, lobbyName = player, map = probe.Map,
+					count = int(roster.size()), capacity = int(AndroidLanProbe::MAX_SEATS)] {
+					return Android_Room_Request("PUT", roomId, ownerToken, lobbyName, map,
+						AndroidLanProbe::PROTOCOL, count, capacity);
+				});
+			}
+			std::vector<uint32_t> peers;
+			for (auto const & seat : roster)
+				if (seat.Slot != probe.Local_Slot()) peers.push_back(seat.Address.Get_IP());
+			if (peers != wiredPeers || wiredSeed != probe.Seed) {
+				Android_LAN_Reset();
+				wiredPeers = std::move(peers); wiredSeed = probe.Seed;
+				wired = wireFailed = wireReady = false;
+			}
+			if (!wiredPeers.empty() && !wired && !wireFailed && !probe.Map.empty()) {
+				wired = Android_LAN_Open_Transport(probe, relay); wireFailed = !wired;
+			}
 			if (wired) wireReady = Android_LAN_Check_Transport(probe, ms);
 			bool const mapFound = std::find(maps.begin(), maps.end(), probe.Map) != maps.end();
-			bool const sideFound = probe.Remote.Side.empty() || std::find(sides.begin(), sides.end(), probe.Remote.Side) != sides.end();
+			bool const sideFound = std::all_of(roster.begin(), roster.end(), [&](auto const & seat) {
+				return std::find(sides.begin(), sides.end(), seat.Info.Side) != sides.end();
+			});
+			if (preview.File != probe.Map) preview.Load(probe.Map);
 			if (mapFound && hashedMap != probe.Map) {
 				probe.Set_Content(Android_LAN_Content(probe.Map)); hashedMap = probe.Map;
 			}
-			probe.Set_Available(mapFound && sideFound && wireReady);
+			bool const validSpawns = std::all_of(roster.begin(), roster.end(), [&](auto const & seat) {
+				return seat.Info.Spawn < 0 || preview.Waypoints[seat.Info.Spawn] != 0;
+			});
+			probe.Set_Available(mapFound && sideFound && validSpawns && wireReady);
 		};
 		auto state = [&]() {
-			std::string value = probe.Status + probe.Map + probe.Remote.Name + probe.Remote.Side;
+			std::string value = listingStatus + probe.Status + probe.Map + probe.Remote.Name + probe.Remote.Side;
 			value += std::to_string(probe.Revision) + std::to_string(probe.Credits) + std::to_string(probe.Local.Ready) + std::to_string(probe.Remote.Ready)
 				+ std::to_string(probe.Local.Available) + std::to_string(probe.Remote.Available) + std::to_string(probe.Both_Ready()) + std::to_string(probe.Starting())
 				+ std::to_string(probe.Launch_Ready()) + std::to_string(probe.Compatible()) + std::to_string(wireReady);
+			for (auto const & seat : probe.Roster())
+				value += std::to_string(seat.Slot) + seat.Info.Name + seat.Info.Profile + seat.Info.Side + std::to_string(seat.Info.Ready)
+					+ std::to_string(seat.Info.Team) + std::to_string(seat.Info.Colour) + std::to_string(seat.Info.Spawn);
 			for (auto const & host : probe.Hosts) value += std::to_string(host.Address.Get_IP());
 			return value;
 		};
 		for (;;) {
 			tick();
 			if (probe.Launch_Ready()) {
+				closeListing();
 				if (Android_LAN_Launch(std::move(ownedProbe))) return true;
 				Android_LAN_Reset(); menu.Message("LAN launch failed", "Could not prepare the selected match."); return false;
 			}
 			std::vector<Choice> choices;
 			std::vector<std::string> lines;
-			if (editing) {
-				lines = {"Name: " + draft, "Up to 23 letters or numbers"};
-				std::string keys = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-				for (int i = 0; i < int(keys.size()); ++i)
-					choices.push_back({200 + i, std::string(1, keys[i]), 110 + (i % 9) * 47, 130 + (i / 9) * 43, 42});
-				choices.insert(choices.end(), {{10, "Delete", 110, 320, 130}, {11, "Save Name", 255, 320, 130, !draft.empty()}, {12, "Cancel", 400, 320, 130}});
+			auto const roster = probe.Roster();
+			std::function<void(int)> decorate;
+			if (pickingSpawn && probe.Starting()) pickingSpawn = false;
+			if (pickingSpawn) {
+				lines = {probe.Local.Team == AndroidLanProbe::SPECTATOR ? "Spectators have no starting position." :
+					"Choose a free position or leave it on Auto."};
+				decorate = [&](int ox) { preview.Draw(Rect(110 + ox, 108, 249, 280), probe); };
+				for (size_t i = 0; i < preview.Waypoints.size(); ++i) {
+					if (!preview.Waypoints[i]) continue;
+					auto const occupant = std::find_if(roster.begin(), roster.end(), [&](auto const & seat) {
+						return seat.Info.Spawn == int(i);
+					});
+					bool const mine = occupant != roster.end() && occupant->Slot == probe.Local_Slot();
+					std::string label = "Start " + std::to_string(i + 1);
+					if (occupant != roster.end()) label += mine ? " (You)" : occupant->Info.Team ? " (Team " + Lobby_Team(occupant->Info.Team) + ")" : " (Taken)";
+					choices.push_back({400 + int(i), label, 370, 108 + int(i) * 34, 160,
+						probe.Local.Team != AndroidLanProbe::SPECTATOR &&
+						(occupant == roster.end() || mine)});
+				}
+				choices.insert(choices.end(), {{16, probe.Local.Spawn < 0 ? "Auto (Selected)" : "Auto", 110, 402,
+					200, probe.Local.Team != AndroidLanProbe::SPECTATOR}, {17, "Back", 330, 402, 200}});
+			} else if (editing) {
+				lines = {"Choose a saved profile or play as a guest."};
+				for (size_t i = profileOffset; i < profileChoices.size() && i < profileOffset + 5; ++i)
+					choices.push_back({200 + int(i), profileChoices[i].second, 110, 130 + int(i - profileOffset) * 40, 420});
+				choices.insert(choices.end(), {{10, "Guest", 105, 360, 130},
+					{11, "Next", 250, 360, 130, profileChoices.size() > 5}, {12, "Back", 395, 360, 130}});
 			} else {
-				lines = {probe.Status};
+				lines = {listingStatus.empty() ? probe.Status : listingStatus};
 				if (probe.Connected) {
-					lines.push_back("Peer: " + probe.Remote.Name + " / " + probe.Remote.Side);
-					lines.push_back(probe.Remote.Ready ? "Peer: Ready" : "Peer: Not ready");
+					lines.push_back(std::to_string(probe.Playing_Count()) + "/" + std::to_string(probe.Capacity) + " playing, "
+						+ std::to_string(roster.size() - probe.Playing_Count()) + " watching");
 					lines.push_back(wireFailed ? "Cannot open gameplay port. Back and retry." :
 						!wireReady ? "Checking gameplay connection..." :
-						!probe.Local.Available ? "Map or peer side is missing locally." :
+						!probe.Local.Available ? "Check map files, sides and starting positions." :
 						!probe.Compatible() ? "Checking content: map/rules must match." :
+						!probe.Colours_Available() ? "Two players chose the same colour. Pick another." :
+						!probe.Valid_Player_Count() ? "Choose a larger map or change who spectates." :
+						!probe.Spawns_Available() ? "Two players picked the same start. Pick another." :
 						probe.Starting() ? "Starting match - waiting for peer..." :
-						probe.Both_Ready() ? "Both ready - host can start the match." : "Confirm the setup, then tap Ready.");
-				} else lines.push_back("1v1: 10000 credits, bases, no AI or crates.");
-				choices = {{1, "Back", 110, 395, mode == 1 ? 120 : 200},
-					{9, "Connection Help", mode == 1 ? 370 : 330, 395, mode == 1 ? 160 : 200, !probe.Starting()}};
-				if (mode == 1) choices.push_back({8, "Host IP", 240, 395, 120, !probe.Starting()});
+						probe.Both_Ready() ? "Everyone is ready. Host can start." : "Confirm the setup, then tap Ready.");
+				} else lines.push_back("Up to " + std::to_string(probe.Capacity) + " players on this map.");
+				choices = {{1, "Back", 110, 410, mode == 1 ? 120 : 200},
+					{9, "Connection Help", mode == 1 ? 370 : 330, 410, mode == 1 ? 160 : 200, !probe.Starting()}};
+				if (mode == 1) choices.push_back({8, "Host IP", 240, 410, 120, !probe.Starting()});
+				if (!probe.Map.empty()) {
+					decorate = [&](int ox) { preview.Draw(Rect(400 + ox, 140, 130, 94), probe); };
+					choices.push_back({15, "Map Preview", 400, 236, 130, !probe.Starting()});
+				}
+				if (probe.Connected) {
+					for (auto const & seat : roster) {
+						auto const & info = seat.Info;
+						std::string label = (info.Name.empty() ? "Connecting" : info.Name.substr(0, 15)) + (info.Ready ? " *" : "");
+						if (info.Team == AndroidLanProbe::SPECTATOR) label += " (Watch)";
+						else if (info.Spawn >= 0) label += " #" + std::to_string(info.Spawn + 1);
+						choices.push_back({300 + int(seat.Slot), label, 110 + int(seat.Slot % 2) * 145,
+							140 + int(seat.Slot / 2) * 32, 140, !info.Profile.empty() && !probe.Starting()});
+					}
+				}
 				if (mode == 1 || probe.Connected) {
 					auto found = std::find(maps.begin(), maps.end(), probe.Map);
 					std::string mapName = found == maps.end() ? probe.Map : names[size_t(found - maps.begin())];
-					choices.insert(choices.end(), {{2, "Name: " + player, 110, 180, 420, !probe.Starting()},
-						{3, "Side: " + sides[side], 110, 225, 420, !probe.Starting()},
-						{4, "Map: " + mapName.substr(0, 42), 110, 270, 420, mode == 1 && !probe.Starting()},
-						{7, "Credits: " + std::to_string(probe.Credits), 110, 315, 420, mode == 1 && !probe.Starting()},
-						{5, probe.Local.Ready ? "Not Ready" : "Ready", 110, 360, 200, probe.Connected && probe.Local.Available && probe.Compatible() && !probe.Starting()},
-						{6, "Start Game", 330, 360, 200, mode == 1 && probe.Both_Ready() && !probe.Starting()}});
+					choices.insert(choices.end(), {{2, "Profile: " + player, 110, 274, 205, !probe.Starting()},
+						{3, "Side: " + sides[side], 325, 274, 205, !probe.Starting()},
+						{13, "Team: " + Lobby_Team(probe.Local.Team), 110, 308, 205, !probe.Starting()},
+						{14, std::string("Colour: ") + Lobby_Colours[probe.Local.Colour], 325, 308, 205, !probe.Starting()},
+						{4, "Map: " + mapName.substr(0, 30), 110, 342, 275, mode == 1 && !probe.Starting()},
+						{7, "Credits: " + std::to_string(probe.Credits), 395, 342, 135, mode == 1 && !probe.Starting()},
+						{5, probe.Local.Ready ? "Not Ready" : "Ready", 110, 376, 200, probe.Connected && probe.Local.Available && probe.Compatible() && probe.Colours_Available() && !probe.Starting()},
+						{6, "Start Game", 330, 376, 200, mode == 1 && probe.Both_Ready() && !probe.Starting()}});
 				} else for (size_t i = 0; i < probe.Hosts.size(); ++i)
 					choices.push_back({100 + int(i), "Join " + std::string(probe.Hosts[i].Address.As_String()), 130, 155 + int(i) * 43, 380});
 			}
 			std::string before = state();
-			int result = menu.Show(editing ? "Player Name" : internet ? "Internet - Direct IP" : "LAN Match", choices, lines, false,
-				[&]() { tick(); return probe.Launch_Ready() || (!editing && before != state()); });
-			if (editing) {
-				if (result >= 200 && result < 236 && draft.size() < 23) draft += "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"[result - 200];
-				else if (result == 10 && !draft.empty()) draft.pop_back();
-				else if (result == 11) { player = draft; probe.Set_Player(player, sides[side]); editing = false; }
-				else if (result == 12 || result == 0) editing = false;
-			} else if (result == 0 || result == 1) { Android_LAN_Reset(); break; }
+			int result = menu.Show(pickingSpawn ? "Starting Positions" : editing ? "Choose Profile" : internet ? "Internet Lobby" : "LAN Match",
+				choices, lines, false, [&]() { tick(); return probe.Launch_Ready() || (!editing && before != state()); },
+				false, decorate);
+			if (pickingSpawn) {
+				if (result == 0 || result == 17) pickingSpawn = false;
+				else if (result == 16 || (result >= 400 && result < 400 + int(preview.Waypoints.size()))) {
+					int const spot = result == 16 ? -1 : result - 400;
+					if (spot < 0 || preview.Waypoints[spot]) probe.Set_Spawn(spot);
+				}
+			} else if (editing) {
+				if (result == 11) {
+					profileOffset = profileOffset + 5 < profileChoices.size() ? profileOffset + 5 : 0;
+				} else if (result == 10 || (result >= 200 && size_t(result - 200) < profileChoices.size())) {
+					auto const id = result == 10 ? std::string() : profileChoices[result - 200].first;
+					auto const error = Android_Room_Request("PROFILE_SELECT", "", "", id, "", 0, 0, 0);
+					if (error.empty()) {
+						player = result == 10 ? guestName : profileChoices[result - 200].second;
+						profile = id;
+						probe.Set_Player(player, sides[side], profile);
+						editing = false;
+					} else {
+						menu.Message("Choose Profile", error.c_str() + 1);
+					}
+				} else if (result == 12 || result == 0) editing = false;
+			} else if (result == 0 || result == 1) { closeListing(); Android_LAN_Reset(); break; }
 			else if (result == 9) {
 				if (!Android_Open_Connection_Help()) menu.Message("Connection Help", "Could not open help.");
 			}
 			else if (result == 8) {
 				if (!Android_Open_Host_Address()) menu.Message("Host IP", "Could not open address details.");
 			}
-			else if (result == 2) { draft = player; editing = true; }
-			else if (result == 3) { side = (side + 1) % sides.size(); probe.Set_Player(player, sides[side]); }
-			else if (result == 4 && mode == 1) { selected = (selected + 1) % maps.size(); probe.Set_Map(maps[selected], std::random_device{}()); }
+			else if (result == 2) {
+				profileChoices.clear();
+				profileOffset = 0;
+				std::istringstream input(Android_Room_Request("PROFILE_LIST", "", "", "", "", 0, 0, 0));
+				std::string line;
+				while (std::getline(input, line)) {
+					auto const split = line.find('\t');
+					if (split != std::string::npos)
+						profileChoices.emplace_back(line.substr(0, split), line.substr(split + 1));
+				}
+				editing = true;
+			}
+			else if (result >= 300 && result < 300 + int(AndroidLanProbe::MAX_SEATS)) {
+				auto seat = std::find_if(roster.begin(), roster.end(), [&](auto const & item) {
+					return item.Slot == size_t(result - 300);
+				});
+				if (seat != roster.end() && !seat->Info.Profile.empty())
+					Lobby_Profile(menu, seat->Info.Profile, tick, [&] { return probe.Starting(); });
+			}
+			else if (result == 3) { side = (side + 1) % sides.size(); probe.Set_Player(player, sides[side], profile); }
+			else if (result == 15) pickingSpawn = true;
+			else if (result == 13) {
+				probe.Set_Team_Colour((probe.Local.Team + 1) % (AndroidLanProbe::SPECTATOR + 1), probe.Local.Colour);
+			} else if (result == 14) {
+				auto const roster = probe.Roster();
+				unsigned char colour = probe.Local.Colour;
+				do {
+					colour = (colour + 1) % Lobby_Colours.size();
+				} while (colour != AndroidLanProbe::AUTO_COLOUR && std::any_of(roster.begin(), roster.end(), [&](auto const & seat) {
+					return seat.Slot != probe.Local_Slot() && seat.Info.Colour == colour;
+				}));
+				probe.Set_Team_Colour(probe.Local.Team, colour);
+			}
+			else if (result == 4 && mode == 1) {
+				do { selected = (selected + 1) % maps.size(); }
+				while (size_t(capacities[selected]) < probe.Playing_Count());
+				probe.Set_Map(maps[selected], std::random_device{}(), capacities[selected]);
+			}
 			else if (result == 7 && mode == 1) probe.Set_Credits(probe.Credits >= 10000 ? 2500 : probe.Credits + 500);
 			else if (result == 5) probe.Set_Ready(!probe.Local.Ready);
 			else if (result == 6) probe.Request_Start();
@@ -731,7 +1155,8 @@ void Touch_Controls_Guide(Menu & menu)
                                  "Pause build; repeat to cancel",
                                  "Hold ground 0.5 sec, release:",
                                  "Attack-move (without dragging)",
-                                 "[+] groups: tap to recall, hold to assign",
+                                 "Groups +: open the group panel",
+                                 "Tap group to recall; hold to assign",
                                  "Base: centre the camera on your base"});
                 } else if (result == 4) {
                         menu.Show("Mouse + Keyboard", {
@@ -1230,7 +1655,10 @@ int Android_Game_Options_Menu(void)
 			if ((action == 1 || action == 2) && menu.Confirm("Are you sure?", "Unsaved progress will be lost.")) {
 				if (action == 1) Queue_Exit();
 				else if (Session.Type == GAME_NORMAL) PlayerRestarts = true;
-				else OutList.push_back(EventClass(PlayerPtr->HeapID, EventClass::DESTRUCT));
+				else {
+					Android_LAN_Mark_Surrender();
+					OutList.push_back(EventClass(PlayerPtr->HeapID, EventClass::DESTRUCT));
+				}
 				LogicalSurface = previous;
 				return IDCANCEL;
 			}

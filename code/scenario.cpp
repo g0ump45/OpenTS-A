@@ -58,6 +58,7 @@
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 #include "always.h"
+#include "_rand.h"
 #ifdef __ANDROID__
 #include "android_lan_game.h"
 #endif
@@ -380,7 +381,8 @@ bool Start_Scenario(char const * name, bool briefing, CampaignType campaign)
 	if ((briefing == true) && (campaign != CAMPAIGN_NONE) && (Scen->Scenario == 1) && (Campaigns[Scen->Campaign]->CDNumber < 2)) {
 		Choose_Side(Campaigns[Scen->Campaign]->CDNumber);
 	}
-#endif
+
+#endif
 
 #ifdef __ANDROID__
 	bool const first_base_mission = campaign != CAMPAIGN_NONE
@@ -1833,6 +1835,15 @@ ScenarioState Read_Scenario_INI(CCINIClass const & ini, bool is_mapgen)
 
 	DebugString("Clearing old scenario\n");
 	Clear_Scenario();
+#ifdef __ANDROID__
+	// Teardown can consume random numbers from the previous match.
+	// Start building Android network scenarios from the agreed lobby seed.
+	if (Android_LAN_Active() && !Session.LoadGame && !Session.Play) {
+		Scen->RandomNumber = Seed;
+		NonCriticalRandomNumber = Seed;
+		DebugString("Android network scenario seed reset: %08x\n", unsigned(Seed));
+	}
+#endif
 
 	// A generated map has no file to hold.
 	if (is_mapgen) {

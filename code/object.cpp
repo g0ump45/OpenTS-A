@@ -189,6 +189,8 @@ ObjectClass::ObjectClass(void) :
 /// </summary>
 ObjectClass::~ObjectClass(void)
 {
+	// Some teardown paths destroy objects without going through Limbo().
+	if (Layer != LAYER_NONE) Map.Remove(this);
 	AmbientSounds.Detach(this);
 	ObjectsToDelete.Delete(this);
 	Objects.Delete(this);

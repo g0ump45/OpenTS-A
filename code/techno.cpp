@@ -3695,7 +3695,9 @@ void TechnoClass::Assign_Target(AbstractClass * target)
 		IsBurstResetPending = false;
 		BurstResetTimer = 0;
 
-		if (BurstIndex != 0) {
+		// Scenario teardown can detach an object after its rules type is gone.
+		auto const * object = old_target->As_ObjectClass();
+		if (BurstIndex != 0 && (object == nullptr || object->Class_Of() != nullptr)) {
 			int which = What_Weapon_Should_I_Use(old_target);
 			WeaponTypeClass const * weapon = Get_Class_Weapon_Data(which)->Weapon;
 			if (weapon != NULL && weapon->Burst > 1) {

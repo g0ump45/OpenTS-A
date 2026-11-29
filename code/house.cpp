@@ -3418,10 +3418,10 @@ void HouseClass::MPlayer_Defeated(void)
 
 		if (PlayerPtr->IsDefeated) {
 			DebugString("MPlayer_Defeated() - Flag_To_Lose\n");
-			Flag_To_Lose(false);
+			PlayerPtr->Flag_To_Lose(false);
 		} else {
 			DebugString("MPlayer_Defeated() - Flag_To_Win\n");
-			Flag_To_Win(false);
+			PlayerPtr->Flag_To_Win(false);
 		}
 	}
 }

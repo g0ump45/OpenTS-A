@@ -14,6 +14,7 @@
 #include "android_video.h"
 #include "android_cursor.h"
 #include "android_controls.h"
+#include "android_relay_socket.h"
 #include "android_shortcuts.h"
 #include "android_hardware_input.h"
 #include "scenario.h"
@@ -27,6 +28,7 @@
 #include "_tactica.h"
 #include "tactical.h"
 #include "display.h"
+#include "goptions.h"
 #include "movies.h"
 #include "init.h"
 #include "audio/audioengine.h"
@@ -41,28 +43,6 @@ extern bool Android_Options_Tab_Hit(int x, int y);
 extern WWKeyboardClass* Keyboard;
 extern bool GameInFocus;
 static android_app * AndroidApp = nullptr;
-
-bool Android_System_Pointer(bool hidden)
-{
-    static int last = -1;
-    if (last == int(hidden)) return true;
-    if (!AndroidApp || !AndroidApp->activity) return false;
-    ANativeActivity * activity = AndroidApp->activity;
-    JNIEnv * env = nullptr;
-    bool const attached = activity->vm->GetEnv(reinterpret_cast<void **>(&env), JNI_VERSION_1_6) != JNI_OK;
-    if (attached && activity->vm->AttachCurrentThread(&env, nullptr) != JNI_OK) return false;
-    bool success = false;
-    if (env->PushLocalFrame(8) == JNI_OK) {
-        jclass type = env->GetObjectClass(activity->clazz);
-        jmethodID method = type ? env->GetMethodID(type, "setSystemPointerHidden", "(Z)V") : nullptr;
-        if (method && !env->ExceptionCheck()) { env->CallVoidMethod(activity->clazz, method, jboolean(hidden)); success = !env->ExceptionCheck(); }
-        if (env->ExceptionCheck()) env->ExceptionClear();
-        env->PopLocalFrame(nullptr);
-    } else if (env->ExceptionCheck()) env->ExceptionClear();
-    if (attached) activity->vm->DetachCurrentThread();
-    if (success) last = int(hidden);
-    return success;
-}
 
 static bool Android_Open_Activity(char const * activityName)
 {
@@ -127,6 +107,60 @@ bool Android_Open_Url(char const * url)
     return success;
 }
 
+bool Android_Has_Relay()
+{
+    if (!AndroidApp || !AndroidApp->activity) return false;
+    auto * activity = AndroidApp->activity;
+    JNIEnv * env = nullptr;
+    bool const attached = activity->vm->GetEnv(reinterpret_cast<void **>(&env), JNI_VERSION_1_6) != JNI_OK;
+    if (attached && activity->vm->AttachCurrentThread(&env, nullptr) != JNI_OK) return false;
+    auto type = env->GetObjectClass(activity->clazz);
+    auto method = type ? env->GetMethodID(type, "hasGameRelay", "()Z") : nullptr;
+    bool const enabled = method && env->CallBooleanMethod(activity->clazz, method);
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    if (type) env->DeleteLocalRef(type);
+    if (attached) activity->vm->DetachCurrentThread();
+    return enabled;
+}
+
+std::shared_ptr<RelayConnection> Android_Open_Relay(std::string const & origin, std::string const & room,
+    std::string const & token, std::string const & joinKey, bool host)
+{
+    if (!AndroidApp || !AndroidApp->activity) return {};
+    return Android_Create_Relay(AndroidApp->activity->vm, AndroidApp->activity->clazz, origin, room, token, joinKey, host);
+}
+
+std::string Android_Room_Request(std::string const & method, std::string const & id, std::string const & token,
+    std::string const & name, std::string const & map, int protocol, int players, int capacity)
+{
+    std::string result = "!Could not access the room directory.";
+    if (!AndroidApp || !AndroidApp->activity) return result;
+    auto * activity = AndroidApp->activity;
+    JNIEnv * env = nullptr;
+    bool const attached = activity->vm->GetEnv(reinterpret_cast<void **>(&env), JNI_VERSION_1_6) != JNI_OK;
+    if (attached && activity->vm->AttachCurrentThread(&env, nullptr) != JNI_OK) return result;
+    if (env->PushLocalFrame(8) == JNI_OK) {
+        auto type = env->GetObjectClass(activity->clazz);
+        auto call = type ? env->GetMethodID(type, "roomDirectoryRequest",
+            "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;III)Ljava/lang/String;") : nullptr;
+        if (call) {
+            auto response = static_cast<jstring>(env->CallObjectMethod(activity->clazz, call,
+                env->NewStringUTF(method.c_str()), env->NewStringUTF(id.c_str()), env->NewStringUTF(token.c_str()),
+                env->NewStringUTF(name.c_str()), env->NewStringUTF(map.c_str()), protocol, players, capacity));
+            if (response && !env->ExceptionCheck()) {
+                if (char const * chars = env->GetStringUTFChars(response, nullptr)) {
+                    result = chars;
+                    env->ReleaseStringUTFChars(response, chars);
+                }
+            }
+        }
+        env->PopLocalFrame(nullptr);
+    }
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    if (attached) activity->vm->DetachCurrentThread();
+    return result;
+}
+
 bool Android_Open_Updates() { return Android_Open_Activity("com.opents.game.UpdatesActivity"); }
 bool Android_Open_Game_Importer() { return Android_Open_Activity("com.opents.game.GameFilesActivity"); }
 bool Android_Open_Connection_Help() { return Android_Open_Activity("com.opents.game.ConnectionHelpActivity"); }
@@ -137,6 +171,7 @@ static bool AndroidResumed = false;
 static bool AndroidFocused = false;
 static bool AndroidTouchActive = false;
 static int AndroidMouseButtons = 0;
+
 static bool AndroidPendingTap = false;
 static int AndroidPendingTapX = 0;
 static int AndroidPendingTapY = 0;
@@ -280,6 +315,8 @@ static int32_t Android_Hardware_Input(android_app * app, AInputEvent * event)
         return 1;
     }
     if (!app->window) return 0;
+    int const action = AMotionEvent_getAction(event) & AMOTION_EVENT_ACTION_MASK;
+    int buttons = AMotionEvent_getButtonState(event);
     Keyboard->AndroidMousePresent = true;
     Keyboard->AndroidPointerWindowX = int(AMotionEvent_getX(event, 0));
     Keyboard->AndroidPointerWindowY = int(AMotionEvent_getY(event, 0));
@@ -291,8 +328,6 @@ static int32_t Android_Hardware_Input(android_app * app, AInputEvent * event)
     if (sw <= 0 || sh <= 0) return 0;
     int const sx = view_x + int((AMotionEvent_getX(event, 0) - (ww-sw)/2) * width / sw);
     int const sy = view_y + int((AMotionEvent_getY(event, 0) - (wh-sh)/2) * height / sh);
-    int const action = AMotionEvent_getAction(event) & AMOTION_EVENT_ACTION_MASK;
-    int buttons = AMotionEvent_getButtonState(event);
     if (action == AMOTION_EVENT_ACTION_CANCEL || action == AMOTION_EVENT_ACTION_UP) buttons = 0;
     int const changed = buttons ^ AndroidMouseButtons;
     int x = std::clamp(sx, view_x, view_x+width-1), y = std::clamp(sy, view_y, view_y+height-1);
@@ -310,17 +345,30 @@ static int32_t Android_Hardware_Input(android_app * app, AInputEvent * event)
         AndroidMouseButtons = buttons;
         return 1;
     }
+    if (action == AMOTION_EVENT_ACTION_SCROLL) {
+        float const wheel = AMotionEvent_getAxisValue(event, AMOTION_EVENT_AXIS_VSCROLL, 0);
+        if (wheel != 0.0f && ScenarioActive && !AndroidMenuActive.load()) {
+            int const battlefieldX = Options.IsSidebarOnRight ? TacticalRect.X : SidebarRect.Width;
+            if (Map.IsSidebarActive && sx >= SidebarRect.X && sx < SidebarRect.X + SidebarRect.Width &&
+                sy >= SidebarRect.Y + SidebarClass::BUTTON_ONE_Y && sy < SidebarRect.Y + SidebarRect.Height) {
+                int const column = sx < SidebarRect.X + SidebarClass::COLUMN_TWO_X ? 0 : 1;
+                Map.Scroll(wheel > 0.0f, column);
+            } else if (sx >= battlefieldX && sx < battlefieldX + TacticalRect.Width &&
+                       sy >= TacticalRect.Y && sy < TacticalRect.Y + TacticalRect.Height) {
+                Android_Video_Set_Zoom(Android_Video_Get_Zoom() + wheel * 0.15);
+            }
+        }
+        return 1;
+    }
     using touch_shortcuts::Phase;
     Phase shortcut_phase = Phase::Move;
     if (changed & AMOTION_EVENT_BUTTON_PRIMARY) shortcut_phase = (buttons & AMOTION_EVENT_BUTTON_PRIMARY) ? Phase::Down : Phase::Up;
     if (action == AMOTION_EVENT_ACTION_CANCEL) shortcut_phase = Phase::Cancel;
     if (buttons & (AMOTION_EVENT_BUTTON_SECONDARY | AMOTION_EVENT_BUTTON_TERTIARY)) shortcut_phase = Phase::Extra;
-    if (touch_shortcuts::panel.touch(shortcut_phase, sx, sy, AMotionEvent_getEventTime(event))) {
+    bool const right = ((buttons | changed) & AMOTION_EVENT_BUTTON_SECONDARY) != 0;
+    if (!right && touch_shortcuts::panel.touch(shortcut_phase, sx, sy, AMotionEvent_getEventTime(event))) {
         AndroidMouseButtons = buttons;
         return 1;
-    }
-    if (action == AMOTION_EVENT_ACTION_SCROLL && ScenarioActive && !AndroidMenuActive.load()) {
-        Android_Video_Set_Zoom(Android_Video_Get_Zoom() + AMotionEvent_getAxisValue(event, AMOTION_EVENT_AXIS_VSCROLL, 0) * 0.15);
     }
     if (!AndroidMenuActive.load()) Map.Message_Handler(MainWindow, WM_MOUSEMOVE, 0, MAKELPARAM(x, y));
     int const masks[] = {AMOTION_EVENT_BUTTON_PRIMARY, AMOTION_EVENT_BUTTON_SECONDARY, AMOTION_EVENT_BUTTON_TERTIARY};
@@ -331,6 +379,8 @@ static int32_t Android_Hardware_Input(android_app * app, AInputEvent * event)
         if (!(changed & masks[i])) continue;
         bool const release = (buttons & masks[i]) == 0;
         Keyboard->AndroidHardwareKeys[keys[i]] = !release;
+        if (keys[i] == VK_RBUTTON)
+            LOGI("Mouse right %s at %d,%d, action=%d, buttons=%d", release ? "up" : "down", x, y, action, buttons);
         if (!AndroidMenuActive.load()) Map.Message_Handler(MainWindow, release ? ups[i] : downs[i], 0, MAKELPARAM(x, y));
         Keyboard->Put_Mouse_Message(keys[i], x, y, release);
     }
@@ -345,7 +395,6 @@ static int32_t Handle_Input(struct android_app * app, AInputEvent * event)
         (AInputEvent_getSource(event) & AINPUT_SOURCE_MOUSE) == AINPUT_SOURCE_MOUSE))
         return Android_Hardware_Input(app, event);
 
-    __android_log_print(ANDROID_LOG_INFO, "OpenTS-InputEntry", "called type=%d keyboard=%p window=%p", AInputEvent_getType(event), Keyboard, app->window);
     if (Keyboard == nullptr || AInputEvent_getType(event) != AINPUT_EVENT_TYPE_MOTION || app->window == nullptr) {
         return 0;
     }
@@ -386,7 +435,6 @@ static int32_t Handle_Input(struct android_app * app, AInputEvent * event)
     }
 
     int const pointer_count = AMotionEvent_getPointerCount(event);
-    __android_log_print(ANDROID_LOG_INFO, "OpenTS-Touch", "action=%d raw=(%.1f,%.1f)", action, AMotionEvent_getX(event, 0), AMotionEvent_getY(event, 0));
     if (action != AMOTION_EVENT_ACTION_DOWN && action != AMOTION_EVENT_ACTION_MOVE && action != AMOTION_EVENT_ACTION_POINTER_DOWN && action != AMOTION_EVENT_ACTION_POINTER_UP && action != AMOTION_EVENT_ACTION_UP && action != AMOTION_EVENT_ACTION_CANCEL) {
         return 0;
     }
@@ -453,7 +501,6 @@ static int32_t Handle_Input(struct android_app * app, AInputEvent * event)
         return 1;
     }
 
-   __android_log_print(ANDROID_LOG_INFO, "OpenTS-TouchMap", "window=%dx%d scaled=%dx%d offset=(%d,%d) game=(%d,%d)", window_width, window_height, scaled_width, scaled_height, offset_x, offset_y, x, y);
     Keyboard->Set_Mouse_Position(x, y);
     Keyboard->AndroidTouchX = x;
     Keyboard->AndroidTouchY = y;
