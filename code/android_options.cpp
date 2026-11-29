@@ -17,6 +17,7 @@
 #include "newmenu.h"
 #include "grphmenu.h"
 #include "campaign.h"
+#include "chat.h"
 #include "addon.h"
 #include "enviro.h"
 #include "init.h"
@@ -272,6 +273,105 @@ public:
 		Show(title, {{1, "Back", 220, 390, 200}}, {detail});
 	}
 };
+
+std::string Compose_Chat(Menu & menu, std::string const & title, std::function<bool()> interrupted = {})
+{
+	auto request = [](std::string const & method, std::string const & name = {}) {
+		return Android_Room_Request(method, "", "", name, "", 0, 0, 0);
+	};
+	if (!request("CHAT_OPEN", title).empty()) return {};
+	std::string result;
+	menu.Show("Chat", {{1, "Cancel", 220, 395, 200}}, {"Type with your device keyboard."}, false, [&] {
+		result = request("CHAT_POLL");
+		return !result.empty() || (interrupted && interrupted());
+	});
+	if (result.empty()) request("CHAT_CANCEL");
+	if (result.compare(0, 5, "send:") != 0) return {};
+	std::string text;
+	for (size_t i = 5; i < result.size(); ++i) {
+		unsigned char const ch = result[i];
+		if (ch >= 32 && ch <= 126) text += char(ch);
+		else if ((ch & 0xc0) != 0x80) text += '?';
+	}
+	auto const first = text.find_first_not_of(' ');
+	if (first == std::string::npos) return {};
+	return text.substr(first, text.find_last_not_of(' ') - first + 1);
+}
+
+void Report_Chat(Menu & menu, std::vector<std::string> const & history, char const * context,
+	std::function<bool()> poll = {})
+{
+	std::vector<Choice> choices;
+	size_t const start = history.size() > 6 ? history.size() - 6 : 0;
+	for (size_t i = start; i < history.size(); ++i) {
+		auto const & message = history[i];
+		auto label = message.size() > 46 ? message.substr(0, 43) + "..." : message;
+		choices.push_back({100 + int(i), std::move(label), 110, 116 + int(i - start) * 42, 420});
+	}
+	choices.push_back({1, "Back", 220, 395, 200});
+	int const choice = menu.Show("Report Chat", choices, {"Report one message with the last 10 for context."}, false, poll);
+	if (choice < 100 || size_t(choice - 100) >= history.size()) return;
+	size_t const selected = size_t(choice - 100);
+	size_t const first = history.size() > 10 ? history.size() - 10 : 0;
+	std::vector<std::string> lines;
+	std::string report = std::string(context) + "\n\n";
+	for (size_t i = first; i < history.size(); ++i) {
+		auto const message = (i == selected ? "[Reported] " : "") + history[i];
+		report += message + "\n";
+		for (size_t j = 0; j < message.size(); j += 46) lines.push_back(message.substr(j, 46));
+	}
+
+	constexpr size_t pageSize = 14;
+	size_t page = 0;
+	for (;;) {
+		auto const end = std::min(page + pageSize, lines.size());
+		int const action = menu.Show("Review Chat Report", {{1, "Open Email Draft", 110, 395, 155},
+			{2, "Cancel", 270, 395, 85}, {3, "Previous", 360, 395, 80, page > 0},
+			{4, "Next", 445, 395, 85, end < lines.size()}},
+			std::vector<std::string>(lines.begin() + page, lines.begin() + end), false, poll);
+		if (action == 3) page -= pageSize;
+		else if (action == 4) page += pageSize;
+		else {
+			if (action == 1) Android_Room_Request("CHAT_REPORT", "", "", report, "", 0, 0, 0);
+			return;
+		}
+	}
+}
+
+void Lobby_Chat(Menu & menu, AndroidLanProbe & probe, std::function<void()> tick)
+{
+	auto unavailable = [&] { return !probe.Connected || probe.Starting(); };
+	while (!unavailable()) {
+		auto const history = probe.ChatHistory;
+		std::vector<std::string> lines;
+		for (size_t i = history.size() > 6 ? history.size() - 6 : 0; i < history.size(); ++i) {
+			auto const & line = history[i];
+			for (size_t start = 0; start < line.size(); start += 46)
+				lines.push_back(line.substr(start, 46));
+		}
+		if (lines.size() > 14) lines.erase(lines.begin(), lines.end() - 14);
+		if (probe.ChatMuted) lines = {"Lobby chat is muted."};
+		if (lines.empty()) lines.push_back("No messages yet.");
+		int const action = menu.Show("Lobby Chat", {{1, "Write", 110, 395, 100, !probe.ChatMuted},
+			{3, probe.ChatMuted ? "Unmute" : "Mute", 215, 395, 100},
+			{4, "Report", 325, 395, 100, !history.empty()}, {2, "Back", 430, 395, 100}}, lines, false, [&] {
+			tick();
+			return unavailable() || history != probe.ChatHistory;
+		});
+		if (action == -1) continue;
+		if (action == 3) { probe.ChatMuted = !probe.ChatMuted; continue; }
+		if (action == 4) {
+			Report_Chat(menu, history, "Lobby chat", [&] { tick(); return unavailable(); });
+			continue;
+		}
+		if (action != 1) return;
+		auto const message = Compose_Chat(menu, "Message everyone in the lobby", [&] {
+			tick();
+			return unavailable();
+		});
+		if (!message.empty() && !unavailable()) probe.Send_Chat(message);
+	}
+}
 
 std::string Room_Token(size_t length)
 {
@@ -728,9 +828,9 @@ bool Local_Network(Menu & menu, bool internet = false)
 						probe.Starting() ? "Starting match - waiting for peer..." :
 						probe.Both_Ready() ? "Everyone is ready. Host can start." : "Confirm the setup, then tap Ready.");
 				} else lines.push_back("Up to " + std::to_string(probe.Capacity) + " players on this map.");
-				choices = {{1, "Back", 110, 410, mode == 1 ? 120 : 200},
-					{9, "Connection Help", mode == 1 ? 370 : 330, 410, mode == 1 ? 160 : 200, !probe.Starting()}};
-				if (mode == 1) choices.push_back({8, "Host IP", 240, 410, 120, !probe.Starting()});
+				choices = {{1, "Back", 110, 410, 80}, {9, "Connection Help", 385, 410, 145, !probe.Starting()}};
+				if (mode == 1) choices.push_back({8, "Host IP", 195, 410, 85, !probe.Starting()});
+				choices.push_back({18, "Lobby Chat", 285, 410, 95, probe.Connected && !probe.Starting()});
 				if (!probe.Map.empty()) {
 					decorate = [&](int ox) { preview.Draw(Rect(400 + ox, 140, 130, 94), probe); };
 					choices.push_back({15, "Map Preview", 400, 236, 130, !probe.Starting()});
@@ -811,6 +911,7 @@ bool Local_Network(Menu & menu, bool internet = false)
 					Lobby_Profile(menu, seat->Info.Profile, tick, [&] { return probe.Starting(); });
 			}
 			else if (result == 3) { side = (side + 1) % sides.size(); probe.Set_Player(player, sides[side], profile); }
+			else if (result == 18) Lobby_Chat(menu, probe, tick);
 			else if (result == 15) pickingSpawn = true;
 			else if (result == 13) {
 				probe.Set_Team_Colour((probe.Local.Team + 1) % (AndroidLanProbe::SPECTATOR + 1), probe.Local.Colour);
@@ -1651,6 +1752,7 @@ int Android_Game_Options_Menu(void)
 			{3, "Load Game", 195, 178, 250, present}, {4, "Save Game", 195, 224, 250, solo || SaveManager.Is_Multiplayer_Saving_Allowed()},
 			{5, "Delete Game", 195, 270, 250, present}, {6, "Abort Mission", 195, 316, 250}, {8, "About OpenTS-A", 195, 354, 250}, {7, "Resume Mission", 195, 390, 250}};
 		if (!solo) choices.erase(std::remove_if(choices.begin(), choices.end(), [](Choice const & c) { return c.ID == 2 || c.ID == 5; }), choices.end());
+		if (networkMatch) choices.insert(choices.begin() + 1, {9, "Chat", 0, 0, 0});
 		for (size_t i = 0; i < choices.size(); ++i) {
 			choices[i].X = 232; choices[i].Y = 130 + int(i) * 28; choices[i].Width = 176;
 		}
@@ -1658,6 +1760,24 @@ int Android_Game_Options_Menu(void)
 		if (result == 1) Controls(menu);
 		else if (result == 2) Briefing(menu);
 		else if (result == 8) About(menu);
+		else if (result == 9) {
+			int const action = menu.Show("Match Chat", {{1, "Write Message", 110, 155, 420},
+				{2, AndroidMatchChatMuted ? "Unmute Chat" : "Mute Chat", 110, 205, 420},
+				{3, "Report Chat", 110, 255, 420, !AndroidMatchChatHistory.empty()},
+				{4, "Back", 220, 395, 200}});
+			if (action == 2) AndroidMatchChatMuted = !AndroidMatchChatMuted;
+			else if (action == 3) {
+				auto const history = AndroidMatchChatHistory;
+				Report_Chat(menu, history, "Match chat");
+			}
+			if (action != 1) continue;
+			auto const message = Compose_Chat(menu, "Message everyone in the match");
+			if (!message.empty() && GameActive) {
+				Chat_Send(message.c_str(), ChatScopeType::Everyone);
+				LogicalSurface = previous;
+				return IDOK;
+			}
+		}
 		else if (result == 3) {
 			if (Save_Menu(menu, 2)) { LogicalSurface = HiddenSurface; return IDC_LOAD_GAME; }
 		} else if (result == 4) {

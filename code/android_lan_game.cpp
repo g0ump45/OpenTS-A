@@ -2,6 +2,7 @@
 #include "always.h"
 #ifdef __ANDROID__
 #include "android_lan_game.h"
+#include "chat.h"
 #include "android_relay_socket.h"
 #include "addon.h"
 #include "ccfile.h"
@@ -216,6 +217,7 @@ void Android_LAN_Mark_Surrender()
 
 void Android_LAN_Reset()
 {
+	Android_Reset_Match_Chat();
 	ActiveLobby.reset();
 	MatchRelay.reset();
 	MatchStarted = MatchRecorded = LocalSurrender = false;

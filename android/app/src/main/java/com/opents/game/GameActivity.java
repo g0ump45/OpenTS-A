@@ -1,6 +1,15 @@
 package com.opents.game;
 
+import android.app.AlertDialog;
 import android.app.NativeActivity;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.net.Uri;
+import android.widget.Toast;
+import android.text.InputFilter;
+import android.text.InputType;
+import android.view.WindowManager;
+import android.widget.EditText;
 import android.graphics.Bitmap;
 import android.os.Build;
 import android.os.Bundle;
@@ -11,8 +20,54 @@ import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 
 public class GameActivity extends NativeActivity {
+    private volatile String chatResult = "";
+    private AlertDialog chatDialog;
+
+    private String chatInput(String method, String title) {
+        if (method.equals("CHAT_POLL")) return chatResult;
+        if (method.equals("CHAT_CANCEL")) {
+            runOnUiThread(() -> { if (chatDialog != null) chatDialog.dismiss(); });
+            return "";
+        }
+        chatResult = "";
+        runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed()) {
+                chatResult = "cancel";
+                return;
+            }
+            EditText input = new EditText(this);
+            input.setSingleLine(true);
+            input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+            input.setFilters(new InputFilter[] { new InputFilter.LengthFilter(72) });
+            chatDialog = new AlertDialog.Builder(this).setTitle(title).setView(input)
+                .setPositiveButton("Send", (dialog, which) -> chatResult = "send:" + input.getText())
+                .setNegativeButton("Cancel", null).create();
+            chatDialog.setOnDismissListener(dialog -> {
+                if (chatResult.isEmpty()) chatResult = "cancel";
+                chatDialog = null;
+            });
+            input.requestFocus();
+            chatDialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+            chatDialog.show();
+        });
+        return "";
+    }
+
     public String roomDirectoryRequest(String method, String id, String token, String name,
             String map, int protocol, int players, int capacity) {
+        if (method.equals("CHAT_REPORT")) {
+            runOnUiThread(() -> {
+                Uri draft = Uri.parse("mailto:g0ump45digital@gmail.com?subject=" + Uri.encode("OpenTS-A chat report")
+                    + "&body=" + Uri.encode(name));
+                try {
+                    startActivity(new Intent(Intent.ACTION_SENDTO, draft));
+                } catch (ActivityNotFoundException error) {
+                    Toast.makeText(this, "No email app is available.", Toast.LENGTH_LONG).show();
+                }
+            });
+            return "";
+        }
+        if (method.startsWith("CHAT_")) return chatInput(method, name);
         if (method.startsWith("PROFILE_")) {
             return PublicProfile.request(this, method, name);
         }

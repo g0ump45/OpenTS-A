@@ -70,6 +70,18 @@ int main() {
 	assert(browser.Map == "map01.map" && browser.Seed == 123);
 	browser.Set_Available(true); settle();
 	assert(server.Roster()[1].Info.Name == "Guest" && browser.Remote.Name == "Host");
+	assert(!browser.Send_Chat(std::string(AndroidLanProbe::CHAT_LENGTH + 1, 'x')));
+	assert(browser.Send_Chat("Hello"));
+	settle();
+	assert(server.ChatHistory.back() == "Guest: Hello" && browser.ChatHistory == server.ChatHistory);
+	assert(server.Send_Chat("Ready?"));
+	settle();
+	assert(browser.ChatHistory.back() == "Host: Ready?" && browser.ChatHistory == server.ChatHistory);
+	browser.ChatMuted = true;
+	assert(server.Send_Chat("Still there?"));
+	settle();
+	assert(browser.ChatHistory.size() == 2 && server.ChatHistory.size() == 3);
+	browser.ChatMuted = false;
 	server.Set_Ready(true); browser.Set_Ready(true); settle();
 	assert(server.Both_Ready() && browser.Both_Ready());
 	browser.Set_Ready(false); browser.Set_Ready(true);

@@ -76,6 +76,7 @@ bool AndroidLanProbe::Open(bool host, uint32_t nonce, bool discovery)
 	Discovery = discovery; Hosting = host; Nonce = nonce; LastSend = LastPeer = Now = 0;
 	LastLobby = 0; Revision = host ? 1 : 0; Sequence = RemoteSequence = AcknowledgedSequence = 0;
 	Guests.clear(); HostRoster.clear(); Slot = 0; Capacity = MAX_SEATS;
+	ChatHistory.clear(); ChatSequence = ReceivedChat = 0; LastChat = 0; ChatMuted = false;
 	Local = {}; Remote = {}; Map.clear(); Seed = 0; Credits = 10000;
 	Content = {}; RemoteContent = {}; LaunchStage = 0;
 	if (!Socket->Open(host ? PORT : 0) || (Discovery && !Socket->Set_Broadcast(true))) {
@@ -110,6 +111,7 @@ void AndroidLanProbe::Join_Peer(IPXAddressClass const & address)
 {
 	if (!Active || Hosting || Connected || Joining) return;
 	Peer = address; Joining = true; Connected = false;
+	ChatHistory.clear(); ChatSequence = ReceivedChat = 0; LastChat = 0;
 	LastPeer = Now; LastSend = 0;
 	Status = "Connecting to " + std::string(Peer.As_String());
 }
@@ -135,6 +137,44 @@ bool AndroidLanProbe::Join_Address(std::string const & address)
 	Hosts = {{IPXAddressClass(ip, Socket_Network_Port(PORT)), Now}};
 	Join(0);
 	Hosts.clear();
+	return true;
+}
+
+void AndroidLanProbe::Add_Chat(std::string const & name, std::string const & text)
+{
+	if (ChatMuted) return;
+	if (ChatHistory.size() == 32) ChatHistory.erase(ChatHistory.begin());
+	ChatHistory.push_back(name + ": " + text);
+}
+
+void AndroidLanProbe::Relay_Chat(std::string const & name, std::string const & text)
+{
+	Add_Chat(name, text);
+	unsigned char bytes[16 + 24 + CHAT_LENGTH + 1] = {'O','T','L','P',PROTOCOL,8};
+	Write32(bytes + 12, ++ChatSequence);
+	memcpy(bytes + 16, name.data(), name.size());
+	memcpy(bytes + 40, text.data(), text.size());
+	for (auto const & guest : Guests) {
+		Write32(bytes + 8, guest.Nonce);
+		Socket->Send_To(bytes, sizeof(bytes), guest.SeatInfo.Address);
+	}
+}
+
+bool AndroidLanProbe::Send_Chat(std::string const & text)
+{
+	if (!Connected || Starting() || !Valid_Text(Local.Name, 24) || !Valid_Text(text, CHAT_LENGTH + 1)
+		|| (LastChat && Now - LastChat < 750)) return false;
+	if (Hosting) {
+		Relay_Chat(Local.Name, text);
+	} else {
+		unsigned char bytes[16 + CHAT_LENGTH + 1] = {'O','T','L','P',PROTOCOL,7};
+		Write32(bytes + 8, Nonce);
+		Write32(bytes + 12, ++ChatSequence);
+		memcpy(bytes + 16, text.data(), text.size());
+		auto const result = Socket->Send_To(bytes, sizeof(bytes), Peer);
+		if (result.Error != SocketError::NONE || result.Length != sizeof(bytes)) return false;
+	}
+	LastChat = Now;
 	return true;
 }
 
@@ -164,6 +204,24 @@ void AndroidLanProbe::Tick(uint64_t now)
 			if (Hosting && result.Length == STATE_SIZE && guest != Guests.end()) Receive_Lobby(bytes, &*guest);
 			if (!Hosting && result.Length == SNAPSHOT_SIZE && Connected && Same(Peer, from) && nonce == Nonce)
 				Receive_Lobby(bytes, nullptr);
+			continue;
+		}
+		if (bytes[5] == 7 || bytes[5] == 8) {
+			if (!Connected || Starting()) continue;
+			std::string text, name;
+			if (Hosting && bytes[5] == 7 && result.Length == 16 + CHAT_LENGTH + 1 && guest != Guests.end()
+				&& Valid_Text(guest->SeatInfo.Info.Name, 24) && Read_Text(bytes + 16, CHAT_LENGTH + 1, text)) {
+				uint32_t const sequence = Read32(bytes + 12);
+				if (sequence <= guest->ChatSequence || (guest->LastChat && now - guest->LastChat < 500)) continue;
+				guest->ChatSequence = sequence;
+				guest->LastChat = now;
+				Relay_Chat(guest->SeatInfo.Info.Name, text);
+			} else if (!Hosting && bytes[5] == 8 && result.Length == 16 + 24 + CHAT_LENGTH + 1
+				&& nonce == Nonce && Same(Peer, from) && Read_Text(bytes + 16, 24, name)
+				&& Read_Text(bytes + 40, CHAT_LENGTH + 1, text) && Read32(bytes + 12) > ReceivedChat) {
+				ReceivedChat = Read32(bytes + 12);
+				Add_Chat(name, text);
+			}
 			continue;
 		}
 		if (result.Length != 12) continue;

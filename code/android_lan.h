@@ -30,6 +30,10 @@ public:
 	bool Colours_Available() const;
 	bool Set_Spawn(int spot);
 	bool Spawns_Available() const;
+	static constexpr size_t CHAT_LENGTH = 72;
+	bool Send_Chat(std::string const & text);
+	std::vector<std::string> ChatHistory;
+	bool ChatMuted = false;
 	size_t Playing_Count() const;
 	bool Valid_Player_Count() const;
 	bool Resolve_Colours(std::vector<unsigned char> & colours) const;
@@ -74,6 +78,8 @@ private:
 		uint64_t Seen;
 		std::array<unsigned char, 20> Digest{};
 		unsigned char Stage = 0;
+		uint32_t ChatSequence = 0;
+		uint64_t LastChat = 0;
 	};
 	std::vector<Guest> Guests;
 	std::vector<Seat> HostRoster;
@@ -85,6 +91,10 @@ private:
 	uint32_t AcknowledgedSequence = 0;
 	std::array<unsigned char, 20> Content{}, RemoteContent{};
 	unsigned char LaunchStage = 0;
+	uint32_t ChatSequence = 0, ReceivedChat = 0;
+	uint64_t LastChat = 0;
+	void Relay_Chat(std::string const & name, std::string const & text);
+	void Add_Chat(std::string const & name, std::string const & text);
 	void Invalidate();
 	void Send_Lobby();
 	void Receive_Lobby(unsigned char const * bytes, Guest * guest);
