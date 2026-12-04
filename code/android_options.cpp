@@ -611,15 +611,15 @@ void Lobby_Game_Rules(Menu & menu, AndroidLanProbe & lobby, std::function<void()
 	struct ToggleRule { Rules::Flag Flag; char const * Label; };
 	static constexpr ToggleRule toggles[] = {
 		{Rules::ShortGame, "Short Game"}, {Rules::Crates, "Crates"},
-		{Rules::Fog, "Fog of War"}, {Rules::Bridges, "Destroyable Bridges"},
+		{Rules::Fog, "Fog of War"}, {Rules::Bridges, "Breakable Bridges"},
 		{Rules::Redeploy, "MCV Redeploy"}, {Rules::MultiEngineer, "Multi Engineer"},
 		{Rules::BuildOffAlly, "Build off Allies"}, {Rules::Alliances, "In-match Alliances"},
 		{Rules::HarvesterTruce, "Harvester Immunity"}, {Rules::Bases, "Starting Bases"},
-		{Rules::NoEngineerAttacks, "No Engineer Attacks"}, {Rules::NoHarvesterScouting, "No Harvester Scouting"},
-		{Rules::NoHarvesterBombing, "No Harvester Bombing"}, {Rules::NoSuperweapons, "No Superweapons"},
-		{Rules::OneFactoryPerType, "One Factory per Type"}, {Rules::RemakeOnDesync, "Remake on Desync"},
-		{Rules::ForfeitOnQuit, "Forfeit on Intentional Quit"}, {Rules::SwapStartsOnRematch, "Swap Starts on Rematch"},
-		{Rules::NoSpectatorAdvice, "No Spectator Advice"}, {Rules::NoBuildingPastMiddle, "No Building Past Middle"},
+		{Rules::NoEngineerAttacks, "No Engineer Attacks"}, {Rules::NoHarvesterScouting, "No Harv. Scouting"},
+		{Rules::NoHarvesterBombing, "No Harv. Bombing"}, {Rules::NoSuperweapons, "No Superweapons"},
+		{Rules::OneFactoryPerType, "1 Factory per Type"}, {Rules::RemakeOnDesync, "Remake on Desync"},
+		{Rules::ForfeitOnQuit, "Quit = Forfeit"}, {Rules::SwapStartsOnRematch, "Swap Starts"},
+		{Rules::NoSpectatorAdvice, "No Coaching"}, {Rules::NoBuildingPastMiddle, "No Build Past Mid"},
 	};
 	static constexpr unsigned char truce[] = {0, 3, 5, 10, 15};
 	bool house = false;
@@ -630,7 +630,7 @@ void Lobby_Game_Rules(Menu & menu, AndroidLanProbe & lobby, std::function<void()
 		std::vector<Choice> choices;
 		auto add = [&](int id, std::string label) {
 			int const index = int(choices.size());
-			choices.push_back({id, std::move(label), 110 + (index % 2) * 215, 122 + (index / 2) * 36, 205, host});
+			choices.push_back({id, std::move(label), 104 + (index % 2) * 220, 122 + (index / 2) * 36, 212, host});
 		};
 		if (house) {
 			add(24, rules.TruceMinutes ? "No Rush: " + std::to_string(rules.TruceMinutes) + " min" : "No Rush: Off");
@@ -648,9 +648,9 @@ void Lobby_Game_Rules(Menu & menu, AndroidLanProbe & lobby, std::function<void()
 		choices.push_back({3, "Reset Defaults", 400, 395, 130, host});
 		auto const revision = lobby.Revision;
 		int const picked = menu.Show(house ? "House Rules" : "Game Rules", choices,
-			house ? std::vector<std::string>{"Player agreements. The game does not enforce them.", "Ready means you accept the settings and house rules."}
-				: std::vector<std::string>{host ? "Changes clear everyone's Ready status." : "The host sets these rules. Review before tapping Ready.",
-					"Starting units exclude the MCV. Bases Off removes it."},
+			house ? std::vector<std::string>{"Players enforce these agreements.", "Tap Ready to accept both sets of rules."}
+				: std::vector<std::string>{host ? "Changes clear everyone's Ready status." : "Review the rules before tapping Ready.",
+					"Starting units exclude the MCV."},
 			false, [&] { tick(); return lobby.Starting() || (!host && (!lobby.Connected || revision != lobby.Revision)); });
 		if (picked == -1) continue;
 		if (picked == 0 || picked == 1) return;
