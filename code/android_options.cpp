@@ -605,6 +605,72 @@ struct Lobby_Map_Preview {
 	}
 };
 
+void Lobby_Game_Rules(Menu & menu, AndroidLanProbe & lobby, std::function<void()> tick)
+{
+	using Rules = AndroidLanProbe::MatchRules;
+	struct ToggleRule { Rules::Flag Flag; char const * Label; };
+	static constexpr ToggleRule toggles[] = {
+		{Rules::ShortGame, "Short Game"}, {Rules::Crates, "Crates"},
+		{Rules::Fog, "Fog of War"}, {Rules::Bridges, "Destroyable Bridges"},
+		{Rules::Redeploy, "MCV Redeploy"}, {Rules::MultiEngineer, "Multi Engineer"},
+		{Rules::BuildOffAlly, "Build off Allies"}, {Rules::Alliances, "In-match Alliances"},
+		{Rules::HarvesterTruce, "Harvester Immunity"}, {Rules::Bases, "Starting Bases"},
+		{Rules::NoEngineerAttacks, "No Engineer Attacks"}, {Rules::NoHarvesterScouting, "No Harvester Scouting"},
+		{Rules::NoHarvesterBombing, "No Harvester Bombing"}, {Rules::NoSuperweapons, "No Superweapons"},
+		{Rules::OneFactoryPerType, "One Factory per Type"}, {Rules::RemakeOnDesync, "Remake on Desync"},
+		{Rules::ForfeitOnQuit, "Forfeit on Intentional Quit"}, {Rules::SwapStartsOnRematch, "Swap Starts on Rematch"},
+		{Rules::NoSpectatorAdvice, "No Spectator Advice"}, {Rules::NoBuildingPastMiddle, "No Building Past Middle"},
+	};
+	static constexpr unsigned char truce[] = {0, 3, 5, 10, 15};
+	bool house = false;
+	while (!lobby.Starting() && (lobby.Is_Host() || lobby.Connected)) {
+		bool const host = lobby.Is_Host();
+		auto rules = lobby.Rules();
+		unsigned int const credits = lobby.Credits;
+		std::vector<Choice> choices;
+		auto add = [&](int id, std::string label) {
+			int const index = int(choices.size());
+			choices.push_back({id, std::move(label), 110 + (index % 2) * 215, 122 + (index / 2) * 36, 205, host});
+		};
+		if (house) {
+			add(24, rules.TruceMinutes ? "No Rush: " + std::to_string(rules.TruceMinutes) + " min" : "No Rush: Off");
+		} else {
+			add(20, "Starting Credits: " + std::to_string(credits));
+			add(21, "Starting Units: " + std::to_string(rules.Units));
+			add(22, "Starting Speed: " + std::to_string(7 - rules.Speed));
+			add(23, "Tech Level: " + std::to_string(rules.Tech));
+		}
+		constexpr size_t engineOptions = 10;
+		for (size_t i = house ? engineOptions : 0; i < (house ? std::size(toggles) : engineOptions); ++i)
+			add(100 + int(i), std::string(toggles[i].Label) + (rules.Flags & toggles[i].Flag ? ": On" : ": Off"));
+		choices.push_back({1, "Back", 110, 395, 120});
+		choices.push_back({2, house ? "Game Settings" : "House Rules", 235, 395, 160});
+		choices.push_back({3, "Reset Defaults", 400, 395, 130, host});
+		auto const revision = lobby.Revision;
+		int const picked = menu.Show(house ? "House Rules" : "Game Rules", choices,
+			house ? std::vector<std::string>{"Player agreements. The game does not enforce them.", "Ready means you accept the settings and house rules."}
+				: std::vector<std::string>{host ? "Changes clear everyone's Ready status." : "The host sets these rules. Review before tapping Ready.",
+					"Starting units exclude the MCV. Bases Off removes it."},
+			false, [&] { tick(); return lobby.Starting() || (!host && (!lobby.Connected || revision != lobby.Revision)); });
+		if (picked == -1) continue;
+		if (picked == 0 || picked == 1) return;
+		if (picked == 2) { house = !house; continue; }
+		if (!host) continue;
+		if (picked == 3) { lobby.Set_Credits(10000); lobby.Set_Rules({}); continue; }
+		if (picked == 20) { lobby.Set_Credits(credits >= 10000 ? 2500 : credits + 500); continue; }
+		if (picked == 21) rules.Units = (rules.Units + 1) % 10;
+		if (picked == 22) rules.Speed = (rules.Speed + 6) % 7;
+		if (picked == 23) rules.Tech = rules.Tech % 10 + 1;
+		if (picked == 24) {
+			auto const index = std::find(std::begin(truce), std::end(truce), rules.TruceMinutes) - std::begin(truce);
+			rules.TruceMinutes = truce[(index + 1) % std::size(truce)];
+		}
+		if (picked >= 100 && size_t(picked - 100) < std::size(toggles)) rules.Flags ^= toggles[picked - 100].Flag;
+		if (!(rules.Flags & Rules::Bases) && rules.Units == 0) rules.Units = 1;
+		lobby.Set_Rules(rules);
+	}
+}
+
 bool Local_Network(Menu & menu, bool internet = false)
 {
 	Prepare_Side_Roster();
@@ -869,7 +935,7 @@ bool Local_Network(Menu & menu, bool internet = false)
 						{13, "Team: " + Lobby_Team(probe.Local.Team), 110, 308, 205, !probe.Starting()},
 						{14, std::string("Colour: ") + Lobby_Colours[probe.Local.Colour], 325, 308, 205, !probe.Starting()},
 						{4, "Map: " + mapName.substr(0, 30), 110, 342, 275, mode == 1 && !probe.Starting()},
-						{7, "Credits: " + std::to_string(probe.Credits), 395, 342, 135, mode == 1 && !probe.Starting()},
+						{7, "Game Rules", 395, 342, 135, !probe.Starting()},
 						{5, probe.Local.Ready ? "Not Ready" : "Ready", 110, 376, 200, probe.Connected && probe.Local.Available && probe.Compatible() && probe.Colours_Available() && !probe.Starting()},
 						{6, "Start Game", 330, 376, 200, mode == 1 && probe.Both_Ready() && !probe.Starting()}});
 				} else for (size_t i = 0; i < probe.Hosts.size(); ++i)
@@ -953,7 +1019,7 @@ bool Local_Network(Menu & menu, bool internet = false)
 				while (size_t(capacities[selected]) < probe.Playing_Count());
 				probe.Set_Map(maps[selected], std::random_device{}(), capacities[selected]);
 			}
-			else if (result == 7 && mode == 1) probe.Set_Credits(probe.Credits >= 10000 ? 2500 : probe.Credits + 500);
+			else if (result == 7) Lobby_Game_Rules(menu, probe, tick);
 			else if (result == 5) probe.Set_Ready(!probe.Local.Ready);
 			else if (result == 6) probe.Request_Start();
 			else if (result >= 100 && result < 105) probe.Join(result - 100);

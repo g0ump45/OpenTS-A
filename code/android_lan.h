@@ -10,7 +10,7 @@
 // Lobby packets never enter the gameplay event queues.
 class AndroidLanProbe {
 public:
-	static constexpr unsigned char PROTOCOL = 10;
+	static constexpr unsigned char PROTOCOL = 11;
 	static constexpr size_t MAX_SEATS = 8;
 	static constexpr unsigned char AUTO_COLOUR = MAX_SEATS;
 	static constexpr unsigned char SPECTATOR = MAX_SEATS + 1;
@@ -57,6 +57,26 @@ public:
 	uint32_t Seed = 0, Revision = 0;
 	uint32_t Credits = 10000;
 	bool Set_Credits(uint32_t credits);
+	struct MatchRules {
+		enum Flag : uint32_t {
+			ShortGame = 1u << 0, Crates = 1u << 1, Fog = 1u << 2, Bridges = 1u << 3,
+			Redeploy = 1u << 4, MultiEngineer = 1u << 5, BuildOffAlly = 1u << 6,
+			Alliances = 1u << 7, HarvesterTruce = 1u << 8,
+			NoEngineerAttacks = 1u << 9, NoHarvesterScouting = 1u << 10,
+			NoHarvesterBombing = 1u << 11, NoSuperweapons = 1u << 12,
+			OneFactoryPerType = 1u << 13, RemakeOnDesync = 1u << 14,
+			ForfeitOnQuit = 1u << 15, SwapStartsOnRematch = 1u << 16, NoSpectatorAdvice = 1u << 17, Bases = 1u << 18, NoBuildingPastMiddle = 1u << 19,
+		};
+		uint32_t Flags = ShortGame | Bridges | Redeploy | Alliances | Bases;
+		unsigned char Units = 0, Speed = 2, Tech = 10, TruceMinutes = 0;
+		bool operator==(MatchRules const & other) const {
+			return Flags == other.Flags && Units == other.Units && Speed == other.Speed
+				&& Tech == other.Tech && TruceMinutes == other.TruceMinutes;
+		}
+		bool Valid() const;
+	};
+	MatchRules const & Rules() const { return Ruleset; }
+	bool Set_Rules(MatchRules const & rules);
 	bool Both_Ready() const;
 	void Set_Content(std::array<unsigned char, 20> const & digest);
 	bool Compatible() const;
@@ -70,6 +90,7 @@ public:
 	std::string Status;
 	bool Connected = false;
 private:
+	MatchRules Ruleset;
 	std::unique_ptr<SocketClass> Socket;
 	std::vector<IPXAddressClass> Broadcasts;
 	IPXAddressClass Peer;

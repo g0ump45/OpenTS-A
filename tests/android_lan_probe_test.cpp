@@ -85,6 +85,19 @@ int main() {
 	browser.ChatMuted = false;
 	server.Set_Ready(true); browser.Set_Ready(true); settle();
 	assert(server.Both_Ready() && browser.Both_Ready());
+	auto rules = server.Rules();
+	rules.Flags |= AndroidLanProbe::MatchRules::Crates | AndroidLanProbe::MatchRules::NoSuperweapons;
+	rules.Units = 3; rules.Speed = 5; rules.Tech = 6; rules.TruceMinutes = 5;
+	assert(!browser.Set_Rules(rules));
+	auto invalid = rules;
+	invalid.TruceMinutes = 4;
+	assert(!server.Set_Rules(invalid));
+	assert(server.Set_Rules(rules));
+	assert(!server.Both_Ready() && !server.Request_Start());
+	settle();
+	assert(browser.Rules() == rules && !browser.Local.Ready && !server.Local.Ready);
+	server.Set_Ready(true); browser.Set_Ready(true); settle();
+	assert(server.Both_Ready() && browser.Both_Ready());
 	browser.Set_Ready(false); browser.Set_Ready(true);
 	assert(!browser.Both_Ready()); settle(); assert(browser.Both_Ready());
 	assert(!browser.Set_Map("forbidden.map", 99));
@@ -120,6 +133,7 @@ int main() {
 	assert(!server.Starting() && !browser.Starting());
 	server.Set_Ready(true); browser.Set_Ready(true); settle();
 	assert(!browser.Request_Start()); assert(server.Request_Start());
+	assert(!server.Set_Rules({}));
 	assert(!server.Set_Map("locked.map", 1)); assert(!server.Set_Player("Changed", "Nod"));
 	host->DropStage = 1; settle(3); assert(!browser.Launch_Ready() && !server.Launch_Ready());
 	host->DropStage = 3; settle(3); assert(!browser.Launch_Ready() && !server.Launch_Ready());

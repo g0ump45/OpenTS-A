@@ -2014,6 +2014,13 @@ ScenarioState Read_Scenario_INI(CCINIClass const & ini, bool is_mapgen)
 	if (Session.Type != GAME_NORMAL && !Session.Options.BridgeDestruction) {
 		Special.IsDestroyBridges = Session.Options.BridgeDestruction;
 	}
+#ifdef __ANDROID__
+	if (Android_LAN_Active() && !Session.LoadGame && !Session.Play) {
+		Special.IsHarvesterImmune = Session.Options.HarvTruce;
+		Special.IsDestroyBridges = Session.Options.BridgeDestruction;
+		Special.IsFogOfWar = Session.Options.FogOfWar;
+	}
+#endif
 	Special.Apply_To_Game();
 
 	Call_Back();

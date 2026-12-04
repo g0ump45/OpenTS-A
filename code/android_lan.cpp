@@ -6,7 +6,8 @@
 
 namespace {
 constexpr size_t PROFILE_SIZE = 32;
-constexpr size_t STATE_SIZE = 177 + PROFILE_SIZE;
+constexpr size_t RULES_OFFSET = 177 + PROFILE_SIZE;
+constexpr size_t STATE_SIZE = RULES_OFFSET + 8;
 constexpr size_t SEAT_SIZE = 65 + PROFILE_SIZE;
 constexpr size_t SNAPSHOT_SIZE = STATE_SIZE + 3 + 7 * SEAT_SIZE;
 bool Same(IPXAddressClass const & a, IPXAddressClass const & b)
@@ -77,7 +78,7 @@ bool AndroidLanProbe::Open(bool host, uint32_t nonce, bool discovery)
 	LastLobby = 0; Revision = host ? 1 : 0; Sequence = RemoteSequence = AcknowledgedSequence = 0;
 	Guests.clear(); HostRoster.clear(); Slot = 0; Capacity = MAX_SEATS;
 	ChatHistory.clear(); ChatSequence = ReceivedChat = 0; LastChat = 0; ChatMuted = false;
-	Local = {}; Remote = {}; Map.clear(); Seed = 0; Credits = 10000;
+	Local = {}; Remote = {}; Map.clear(); Seed = 0; Credits = 10000; Ruleset = {};
 	Content = {}; RemoteContent = {}; LaunchStage = 0;
 	if (!Socket->Open(host ? PORT : 0) || (Discovery && !Socket->Set_Broadcast(true))) {
 		Socket->Close(); Status = "Cannot open LAN socket."; return false;
@@ -333,6 +334,23 @@ bool AndroidLanProbe::Set_Credits(uint32_t credits)
 	return true;
 }
 
+bool AndroidLanProbe::MatchRules::Valid() const
+{
+	constexpr uint32_t supportedFlags = (NoBuildingPastMiddle << 1) - 1;
+	return !(Flags & ~supportedFlags) && Units <= 9 && ((Flags & Bases) || Units >= 1) && Speed <= 6 && Tech >= 1 && Tech <= 10
+		&& (TruceMinutes == 0 || TruceMinutes == 3 || TruceMinutes == 5 || TruceMinutes == 10 || TruceMinutes == 15);
+}
+
+bool AndroidLanProbe::Set_Rules(MatchRules const & rules)
+{
+	if (!Hosting || Starting() || !rules.Valid()) return false;
+	if (!(Ruleset == rules)) {
+		Ruleset = rules;
+		Invalidate();
+	}
+	return true;
+}
+
 void AndroidLanProbe::Set_Available(bool available)
 {
 	if (Starting()) return;
@@ -497,7 +515,12 @@ void AndroidLanProbe::Send_Lobby()
 	std::copy(Content.begin(), Content.end(), bytes + 152);
 	Write32(bytes + 172, Credits);
 	memcpy(bytes + 176, Local.Profile.data(), Local.Profile.size());
-	bytes[STATE_SIZE - 1] = Local.Spawn + 1;
+	bytes[RULES_OFFSET - 1] = Local.Spawn + 1;
+	Write32(bytes + RULES_OFFSET, Ruleset.Flags);
+	bytes[RULES_OFFSET + 4] = Ruleset.Units;
+	bytes[RULES_OFFSET + 5] = Ruleset.Speed;
+	bytes[RULES_OFFSET + 6] = Ruleset.Tech;
+	bytes[RULES_OFFSET + 7] = Ruleset.TruceMinutes;
 	if (!Hosting) {
 		Socket->Send_To(bytes, STATE_SIZE, Peer);
 		return;
@@ -537,8 +560,10 @@ void AndroidLanProbe::Receive_Lobby(unsigned char const * bytes, Guest * guest)
 		|| bytes[20] > 1 || bytes[21] > 1 || bytes[146] > 4 || !Read_Choices(bytes[147], player)
 		|| !Read_Text(bytes + 22, 24, player.Name) || !Read_Text(bytes + 46, 32, player.Side)
 		|| !Read_Text(bytes + 78, 64, map) || !Read_Profile(bytes + 176, player.Profile)) return;
-	if (bytes[STATE_SIZE - 1] > MAX_SEATS) return;
-	player.Spawn = player.Team == SPECTATOR ? -1 : int(bytes[STATE_SIZE - 1]) - 1;
+	MatchRules const rules{Read32(bytes + RULES_OFFSET), bytes[RULES_OFFSET + 4], bytes[RULES_OFFSET + 5],
+		bytes[RULES_OFFSET + 6], bytes[RULES_OFFSET + 7]};
+	if (!rules.Valid() || bytes[RULES_OFFSET - 1] > MAX_SEATS) return;
+	player.Spawn = player.Team == SPECTATOR ? -1 : int(bytes[RULES_OFFSET - 1]) - 1;
 	uint32_t const revision = Read32(bytes + 12), sequence = Read32(bytes + 16);
 	if (revision == 0 || Read32(bytes + 148) > Sequence) return;
 	std::array<unsigned char, 20> digest;
@@ -550,7 +575,7 @@ void AndroidLanProbe::Receive_Lobby(unsigned char const * bytes, Guest * guest)
 		if (player.Name != info.Name || player.Side != info.Side || player.Team != info.Team
 			|| player.Colour != info.Colour || player.Spawn != info.Spawn || player.Profile != info.Profile || digest != guest->Digest) Invalidate();
 		player.Available = bytes[21] && revision == Revision && map == Map
-			&& Read32(bytes + 142) == Seed && credits == Credits && digest == Content;
+			&& Read32(bytes + 142) == Seed && credits == Credits && rules == Ruleset && digest == Content;
 		player.Ready = bytes[20] && player.Available;
 		if (info.Ready != player.Ready || info.Available != player.Available) {
 			++Sequence;
@@ -591,7 +616,7 @@ void AndroidLanProbe::Receive_Lobby(unsigned char const * bytes, Guest * guest)
 		Local.Ready = false; ++Sequence; LastLobby = 0;
 		if (map != Map) { Local.Available = false; Local.Spawn = -1; }
 	}
-	Revision = revision; Map = map; Seed = Read32(bytes + 142); Credits = credits;
+	Revision = revision; Map = map; Seed = Read32(bytes + 142); Credits = credits; Ruleset = rules;
 	Capacity = capacity; Slot = slot; HostRoster = std::move(roster);
 	player.Available = bytes[21]; player.Ready = bytes[20] && player.Available;
 	Remote = std::move(player); RemoteSequence = sequence;
