@@ -145,6 +145,7 @@ void AndroidLanProbe::Add_Chat(std::string const & name, std::string const & tex
 	if (ChatMuted) return;
 	if (ChatHistory.size() == 32) ChatHistory.erase(ChatHistory.begin());
 	ChatHistory.push_back(name + ": " + text);
+	++ChatRevision;
 }
 
 void AndroidLanProbe::Relay_Chat(std::string const & name, std::string const & text)
@@ -460,6 +461,18 @@ bool AndroidLanProbe::Compatible() const
 	});
 }
 
+
+bool AndroidLanProbe::Content_Mismatch() const
+{
+	if (Content == std::array<unsigned char, 20>{}) return false;
+	auto differs = [&](auto const & digest) {
+		return digest != std::array<unsigned char, 20>{} && digest != Content;
+	};
+	if (!Hosting) return differs(RemoteContent);
+	return std::any_of(Guests.begin(), Guests.end(), [&](Guest const & guest) {
+		return differs(guest.Digest);
+	});
+}
 
 bool AndroidLanProbe::Request_Start()
 {

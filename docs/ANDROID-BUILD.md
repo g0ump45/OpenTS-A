@@ -1,7 +1,7 @@
 # Build OpenTS-A for Android
 
 The Android port uses Java 17, Gradle 8.5, Android Gradle Plugin 8.2.2,
-Android SDK 34, NDK 26.1.10909125 and CMake 3.31.6. Install those SDK tools
+Android SDK 34, NDK 27.0.12077973 and CMake 3.31.6. Install those SDK tools
 through Android Studio. Install Gradle 8.5 separately and put its bin directory
 on PATH. The APK targets arm64-v8a and Android 8.0 or newer.
 

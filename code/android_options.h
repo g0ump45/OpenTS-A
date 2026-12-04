@@ -13,6 +13,8 @@ bool Android_Open_Game_Importer();
 bool Android_Open_Host_Address();
 bool Android_Open_Connection_Help();
 int Android_Game_Options_Menu(void);
+void Android_Match_Chat_Menu();
+bool Android_Match_Chat_Button(int & x);
 bool Android_Localized_Menu(void);
 int Android_Shell_Menu(char const * section, DynamicVectorClass<int> const & disabled);
 int Android_Main_Menu(void);

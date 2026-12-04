@@ -39,7 +39,17 @@
 
 extern void Main_Game(int argc, char * argv[]);
 extern void Android_Init_Language();
+#include "android_options.h"
+#include "special.hh"
+#include "globals.h"
+
 extern bool Android_Options_Tab_Hit(int x, int y);
+
+static bool Android_Chat_Hit(int x, int y)
+{
+    int left;
+    return y >= 0 && y < 16 && Android_Match_Chat_Button(left) && x >= left && x < left + 64;
+}
 extern WWKeyboardClass* Keyboard;
 extern bool GameInFocus;
 static android_app * AndroidApp = nullptr;
@@ -345,6 +355,12 @@ static int32_t Android_Hardware_Input(android_app * app, AInputEvent * event)
         AndroidMouseButtons = buttons;
         return 1;
     }
+    if ((changed & AMOTION_EVENT_BUTTON_PRIMARY) && Android_Chat_Hit(sx, sy)) {
+        if (!(buttons & AMOTION_EVENT_BUTTON_PRIMARY)) SpecialDialog = SDLG_CHAT;
+        AndroidMouseButtons = buttons;
+        Keyboard->AndroidLeftMouseDown = false;
+        return 1;
+    }
     if (action == AMOTION_EVENT_ACTION_SCROLL) {
         float const wheel = AMotionEvent_getAxisValue(event, AMOTION_EVENT_AXIS_VSCROLL, 0);
         if (wheel != 0.0f && ScenarioActive && !AndroidMenuActive.load()) {
@@ -487,6 +503,10 @@ static int32_t Handle_Input(struct android_app * app, AInputEvent * event)
     Android_Video_Map_Touch(screen_x, screen_y, x, y);
 
     bool const input_locked = !AndroidMenuActive.load() && ScenarioActive && Scen && Scen->IsInputLocked;
+    if (action == AMOTION_EVENT_ACTION_DOWN && Android_Chat_Hit(screen_x, screen_y)) {
+        SpecialDialog = SDLG_CHAT;
+        AndroidBlockedTouchActive = true;
+    }
     if (input_locked || AndroidBlockedTouchActive) {
         if (input_locked && !AndroidBlockedTouchActive && action == AMOTION_EVENT_ACTION_DOWN
             && Android_Options_Tab_Hit(screen_x, screen_y)) Queue_Options();

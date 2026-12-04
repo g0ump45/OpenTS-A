@@ -34,6 +34,7 @@ public:
 	bool Send_Chat(std::string const & text);
 	std::vector<std::string> ChatHistory;
 	bool ChatMuted = false;
+	uint32_t ChatRevision = 0;
 	size_t Playing_Count() const;
 	bool Valid_Player_Count() const;
 	bool Resolve_Colours(std::vector<unsigned char> & colours) const;
@@ -59,6 +60,7 @@ public:
 	bool Both_Ready() const;
 	void Set_Content(std::array<unsigned char, 20> const & digest);
 	bool Compatible() const;
+	bool Content_Mismatch() const;
 	bool Request_Start();
 	bool Starting() const { return LaunchStage != 0; }
 	bool Launch_Ready() const { return LaunchStage == 4; }

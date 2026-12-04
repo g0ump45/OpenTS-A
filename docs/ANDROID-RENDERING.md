@@ -33,3 +33,22 @@ A synthetic host check exercises the production bridge cache condition and
 redraw increment across repeated rebuilds in one simulation frame, including
 all 256 initial counter values and wraparound. It passes; it does not render
 game assets or establish the result on a device.
+
+## Unit visibility regression checks
+
+- In a GDI skirmish, select several walkers and order repeated attacks on
+  open ground. Hold the camera still first, then repeat while panning. Check
+  that the sprites remain visible whenever their selection brackets and health
+  bars are visible. Repeat with the same unit type and game data as the report
+  when those are available.
+- In the first GDI mission, pan back and forth while the bridges are visible
+  and after the mission changes a bridge. Check that the background redraw
+  does not erase it.
+- In the second GDI mission, move selected units past structures on both
+  sides. Check that units behind structures are occluded at the right depth
+  and reappear as they leave the structure footprint.
+
+The firing-frame fallback only uses the standing pose when the requested
+frame has no image data or has an empty rectangle and a drawable standing
+frame is available. The recorded disappearance has not been reproduced on
+the current build.

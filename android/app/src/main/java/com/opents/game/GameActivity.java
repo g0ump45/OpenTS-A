@@ -3,6 +3,8 @@ package com.opents.game;
 import android.app.AlertDialog;
 import android.app.NativeActivity;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Intent;
 import android.net.Uri;
 import android.widget.Toast;
@@ -40,7 +42,7 @@ public class GameActivity extends NativeActivity {
             input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
             input.setFilters(new InputFilter[] { new InputFilter.LengthFilter(72) });
             chatDialog = new AlertDialog.Builder(this).setTitle(title).setView(input)
-                .setPositiveButton("Send", (dialog, which) -> chatResult = "send:" + input.getText())
+                .setPositiveButton(method.equals("CHAT_ROOM_CODE") ? "Join" : "Send", (dialog, which) -> chatResult = "send:" + input.getText())
                 .setNegativeButton("Cancel", null).create();
             chatDialog.setOnDismissListener(dialog -> {
                 if (chatResult.isEmpty()) chatResult = "cancel";
@@ -55,6 +57,13 @@ public class GameActivity extends NativeActivity {
 
     public String roomDirectoryRequest(String method, String id, String token, String name,
             String map, int protocol, int players, int capacity) {
+        if (method.equals("CHAT_COPY_ROOM")) {
+            runOnUiThread(() -> {
+                ClipboardManager clipboard = getSystemService(ClipboardManager.class);
+                if (clipboard != null) clipboard.setPrimaryClip(ClipData.newPlainText("OpenTS-A room code", name));
+            });
+            return "";
+        }
         if (method.equals("CHAT_REPORT")) {
             runOnUiThread(() -> {
                 Uri draft = Uri.parse("mailto:g0ump45digital@gmail.com?subject=" + Uri.encode("OpenTS-A chat report")

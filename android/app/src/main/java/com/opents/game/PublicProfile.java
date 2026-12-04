@@ -128,12 +128,23 @@ final class PublicProfile {
                 .append("   Draws ").append(outcomes.getInt("draw")).append("   Unresolved ").append(outcomes.getInt("unresolved")).append('\n')
                 .append("Surrenders ").append(exits.getInt("surrender")).append("   Disconnects ").append(exits.getInt("disconnect")).append('\n')
                 .append("Desyncs ").append(exits.getInt("desync")).append("   Aborts ").append(exits.getInt("aborted")).append('\n');
+            JSONObject activity = profile.optJSONObject("activity");
+            if (activity != null) result.append("Last 7 days: ").append(activity.getInt("matches")).append(" matches / ")
+                .append(activity.getInt("active_profiles")).append(" active profiles").append('\n');
+            java.text.SimpleDateFormat date = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT);
             JSONArray history = profile.getJSONArray("history");
             for (int i = 0; i < history.length(); ++i) {
                 JSONObject match = history.getJSONObject(i);
-                result.append(display(match.getString("map"))).append(" / ")
+                result.append(date.format(new java.util.Date(match.getLong("finished_at") * 1000L))).append(" / ")
+                    .append(display(match.getString("map"))).append('\n')
                     .append(display(match.getString("outcome"))).append(" / ")
                     .append(display(match.getString("exit_reason"))).append('\n');
+                if (!match.isNull("players")) {
+                    String players = "With " + display(match.getString("players"));
+                    for (int offset = 0; offset < players.length(); offset += 55) {
+                        result.append(players, offset, Math.min(offset + 55, players.length())).append('\n');
+                    }
+                }
             }
             return result.toString();
         } catch (Exception error) {

@@ -81,6 +81,7 @@ int main() {
 	assert(server.Send_Chat("Still there?"));
 	settle();
 	assert(browser.ChatHistory.size() == 2 && server.ChatHistory.size() == 3);
+	assert(browser.ChatRevision == 2 && server.ChatRevision == 3);
 	browser.ChatMuted = false;
 	server.Set_Ready(true); browser.Set_Ready(true); settle();
 	assert(server.Both_Ready() && browser.Both_Ready());
@@ -109,10 +110,12 @@ int main() {
 	browser.Tick(time); assert(browser.Map == "map03.map");
 	content[0] = 99; browser.Set_Content(content); settle();
 	assert(!server.Compatible() && !browser.Compatible());
+	assert(server.Content_Mismatch() && browser.Content_Mismatch());
 	browser.Set_Ready(true); assert(!browser.Local.Ready); assert(!server.Request_Start());
 	content[0] = 42; browser.Set_Content(content); browser.Set_Available(true); settle();
 	server.Set_Ready(true); browser.Set_Ready(true); settle();
 	assert(server.Both_Ready() && browser.Both_Ready());
+	assert(!server.Content_Mismatch() && !browser.Content_Mismatch());
 	assert(server.Request_Start()); browser.Set_Ready(false); settle();
 	assert(!server.Starting() && !browser.Starting());
 	server.Set_Ready(true); browser.Set_Ready(true); settle();

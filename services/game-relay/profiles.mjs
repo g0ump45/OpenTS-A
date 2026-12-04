@@ -13,9 +13,14 @@ export async function profileRequest(request, db) {
   if (request.method === "GET") {
     const profile = await db.prepare("SELECT id, name, created_at FROM profiles WHERE id = ?").bind(id).first();
     if (!profile) return json({ error: "Profile not found" }, 404);
-    const [totals, history] = await Promise.all([
+    const [totals, history, activity] = await Promise.all([
       db.prepare("SELECT outcome, exit_reason, COUNT(*) AS total FROM match_results WHERE profile_id = ? GROUP BY outcome, exit_reason").bind(id).all(),
-      db.prepare("SELECT match_id, finished_at, map, outcome, exit_reason FROM match_results WHERE profile_id = ? ORDER BY finished_at DESC, match_id DESC LIMIT 50").bind(id).all(),
+      db.prepare(`SELECT r.match_id, r.finished_at, r.map, r.outcome, r.exit_reason,
+        (SELECT group_concat(p.name, ', ') FROM match_results other JOIN profiles p ON p.id = other.profile_id
+         WHERE other.match_id = r.match_id AND other.profile_id <> r.profile_id) AS players
+        FROM match_results r WHERE r.profile_id = ? ORDER BY r.finished_at DESC, r.match_id DESC LIMIT 50`).bind(id).all(),
+      db.prepare("SELECT COUNT(DISTINCT match_id) AS matches, COUNT(DISTINCT profile_id) AS active_profiles FROM match_results WHERE finished_at >= ?")
+        .bind(Math.floor(Date.now() / 1000) - 7 * 86400).first(),
     ]);
     const outcomes = Object.fromEntries(categories.map(category => [category, 0]));
     const exits = Object.fromEntries(reasons.map(reason => [reason, 0]));
@@ -23,7 +28,7 @@ export async function profileRequest(request, db) {
       outcomes[result.outcome] += result.total;
       exits[result.exit_reason] += result.total;
     }
-    return json({ ...profile, outcomes, exits, history: history.results });
+    return json({ ...profile, outcomes, exits, history: history.results, activity });
   }
 
   if (request.method !== "PUT") return json({ error: "Method not allowed" }, 405);

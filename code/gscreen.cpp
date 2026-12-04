@@ -90,6 +90,9 @@
 #include "zbuffer.h"
 
 #include "bench.hh"
+#ifdef __ANDROID__
+#include "android_options.h"
+#endif
 
 #include <algorithm>
 
@@ -704,6 +707,16 @@ void Update_Visible_Surface(Surface *surface, Rect *rect)
 			bottom ? TacticalRect.Y + TacticalRect.Height - Size - 8 : TacticalRect.Y + 8,
 			bottom ? -1 : 1);
 		if (show) Draw_Shortcut_Panel(layout);
+		int chatX;
+		if (_dialog_count == 0 && GameInFocus && Android_Match_Chat_Button(chatX)) {
+			Rect const button(chatX, 0, 64, 16);
+			VisibleSurface->Fill_Rect(button, DSurface::Build_Hicolor_Pixel(20, 25, 19));
+			VisibleSurface->Draw_Rect(button, DSurface::Build_Hicolor_Pixel(114, 115, 95));
+			auto * scheme = Fetch_Scheme_By_Name(DEFAULT_GADGET_SCHEME);
+			if (scheme && scheme->Converter)
+				Simple_Text_Print("Chat", *VisibleSurface, button, Point2D(32, 2),
+					scheme, TBLACK, TPF_BUTTON, PURPLE);
+		}
 		LogicalSurface = previous;
 	}
 #endif

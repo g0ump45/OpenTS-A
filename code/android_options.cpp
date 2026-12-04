@@ -24,6 +24,7 @@
 #include "netshare.h"
 #include "houstype.h"
 #include "movie.h"
+#include "movies.h"
 #include "mainloop.h"
 #include "android_video.h"
 #include "_keyboar.h"
@@ -274,14 +275,14 @@ public:
 	}
 };
 
-std::string Compose_Chat(Menu & menu, std::string const & title, std::function<bool()> interrupted = {})
+std::string Compose_Chat(Menu & menu, std::string const & title, std::function<bool()> interrupted = {}, bool roomCode = false)
 {
 	auto request = [](std::string const & method, std::string const & name = {}) {
 		return Android_Room_Request(method, "", "", name, "", 0, 0, 0);
 	};
-	if (!request("CHAT_OPEN", title).empty()) return {};
+	if (!request(roomCode ? "CHAT_ROOM_CODE" : "CHAT_OPEN", title).empty()) return {};
 	std::string result;
-	menu.Show("Chat", {{1, "Cancel", 220, 395, 200}}, {"Type with your device keyboard."}, false, [&] {
+	menu.Show("Chat", {{1, "Cancel", 220, 395, 200}}, {roomCode ? "Paste the code copied by the host." : "Type with your device keyboard."}, false, [&] {
 		result = request("CHAT_POLL");
 		return !result.empty() || (interrupted && interrupted());
 	});
@@ -410,13 +411,21 @@ std::string Browse_Public_Rooms(Menu & menu)
 		size_t offset = 0;
 		for (;;) {
 			std::vector<Choice> choices{{1, "Back", 125, 390, 120}, {2, "Refresh", 260, 390, 120},
-				{3, "Next", 395, 390, 120, !labels.empty()}};
+				{3, "Next", 395, 390, 120, labels.size() > 5}, {4, "Enter Room Code", 220, 340, 200, Android_Has_Relay()}};
 			for (size_t index = offset; index < labels.size() && index < offset + 5; ++index)
 				choices.push_back({100 + int(index), labels[index], 100, 145 + int(index - offset) * 43, 440});
 			int const selected = menu.Show("Public Rooms", choices, {labels.empty() ?
 				"No compatible rooms with open seats." : "Select a room to join."});
 			if (selected == 0 || selected == 1) return {};
 			if (selected == 2) break;
+			if (selected == 4) {
+				auto code = Compose_Chat(menu, "Enter public room code", {}, true);
+				if (code.empty()) continue;
+				for (char & ch : code) if (ch >= 'A' && ch <= 'F') ch += 'a' - 'A';
+				if (code.size() == 32 && code.find_first_not_of("0123456789abcdef") == std::string::npos)
+					return "relay:" + code;
+				menu.Message("Room Code", "Paste the 32-character code copied by the host.");
+			}
 			if (selected == 3) offset = offset + 5 < labels.size() ? offset + 5 : 0;
 			if (selected >= 100 && size_t(selected - 100) < addresses.size()) return addresses[selected - 100];
 		}
@@ -618,7 +627,7 @@ bool Local_Network(Menu & menu, bool internet = false)
 		int mode = menu.Show(internet ? "Internet Multiplayer" : "Local Wi-Fi", {{1, "Host Lobby", 150, 185, 340},
 			{2, internet ? "Join by IP" : "Find LAN Hosts", 150, 230, 340},
 			{5, "Browse Public Rooms", 150, 275, 340, internet}, {6, "My Profile", 150, 320, 165, internet}, {4, "Connection Help", internet ? 325 : 150, 320, internet ? 165 : 340}, {3, "Back", 220, 390, 200}},
-			internet ? std::vector<std::string>{"Each player needs inbound UDP 49153.", "Host router: also forward UDP 49152.", "Use matching builds and game data."} :
+			internet ? std::vector<std::string>{"Public rooms use the relay. No port forwarding needed.", "Join by IP requires direct network access.", "Use matching builds and game data."} :
 			std::vector<std::string>{"LAN Match", "Everyone needs this build and the same Wi-Fi.", "Up to eight players, depending on the map."});
 		if (mode == 6 && internet) { Public_Profile_Menu(menu); continue; }
 		if ((mode == 5 || mode == 6) && !internet) continue;
@@ -637,7 +646,7 @@ bool Local_Network(Menu & menu, bool internet = false)
 		if (mode == 1 && internet) {
 			int const visibility = menu.Show("Lobby Visibility", {{1, "Public", 150, 180, 340},
 				{2, "Private", 150, 235, 340}, {3, "Back", 220, 390, 200}},
-				{"Public rooms list your internet IP and lobby name."});
+				{"Public rooms show the lobby name, map and player count."});
 			if (visibility != 1 && visibility != 2) continue;
 			publicRoom = visibility == 1;
 		}
@@ -707,6 +716,7 @@ bool Local_Network(Menu & menu, bool internet = false)
 		bool pickingSpawn = false;
 		Lobby_Map_Preview preview;
 		std::string hashedMap;
+		uint32_t seenChat = 0;
 		std::vector<uint32_t> wiredPeers;
 		uint32_t wiredSeed = 0;
 		std::future<std::string> listing;
@@ -767,10 +777,10 @@ bool Local_Network(Menu & menu, bool internet = false)
 			probe.Set_Available(mapFound && sideFound && validSpawns && wireReady);
 		};
 		auto state = [&]() {
-			std::string value = listingStatus + probe.Status + probe.Map + probe.Remote.Name + probe.Remote.Side;
+			std::string value = listingStatus + probe.Status + probe.Map + probe.Remote.Name + probe.Remote.Side + std::to_string(probe.ChatRevision);
 			value += std::to_string(probe.Revision) + std::to_string(probe.Credits) + std::to_string(probe.Local.Ready) + std::to_string(probe.Remote.Ready)
 				+ std::to_string(probe.Local.Available) + std::to_string(probe.Remote.Available) + std::to_string(probe.Both_Ready()) + std::to_string(probe.Starting())
-				+ std::to_string(probe.Launch_Ready()) + std::to_string(probe.Compatible()) + std::to_string(wireReady);
+				+ std::to_string(probe.Launch_Ready()) + std::to_string(probe.Content_Mismatch()) + std::to_string(probe.Compatible()) + std::to_string(wireReady);
 			for (auto const & seat : probe.Roster())
 				value += std::to_string(seat.Slot) + seat.Info.Name + seat.Info.Profile + seat.Info.Side + std::to_string(seat.Info.Ready)
 					+ std::to_string(seat.Info.Team) + std::to_string(seat.Info.Colour) + std::to_string(seat.Info.Spawn);
@@ -818,19 +828,25 @@ bool Local_Network(Menu & menu, bool internet = false)
 				if (probe.Connected) {
 					lines.push_back(std::to_string(probe.Playing_Count()) + "/" + std::to_string(probe.Capacity) + " playing, "
 						+ std::to_string(roster.size() - probe.Playing_Count()) + " watching");
+					auto const waiting = std::find_if(roster.begin(), roster.end(), [&](auto const & seat) {
+						return seat.Slot != probe.Local_Slot() && !seat.Info.Ready && !seat.Info.Name.empty();
+					});
 					lines.push_back(wireFailed ? "Cannot open gameplay port. Back and retry." :
 						!wireReady ? "Checking gameplay connection..." :
 						!probe.Local.Available ? "Check map files, sides and starting positions." :
-						!probe.Compatible() ? "Checking content: map/rules must match." :
+						probe.Content_Mismatch() ? "Game data differs. Use the same map and rules." :
+						!probe.Compatible() ? "Waiting for players to check their game data." :
 						!probe.Colours_Available() ? "Two players chose the same colour. Pick another." :
 						!probe.Valid_Player_Count() ? "Choose a larger map or change who spectates." :
 						!probe.Spawns_Available() ? "Two players picked the same start. Pick another." :
 						probe.Starting() ? "Starting match - waiting for peer..." :
-						probe.Both_Ready() ? "Everyone is ready. Host can start." : "Confirm the setup, then tap Ready.");
+						probe.Both_Ready() ? "Everyone is ready. Host can start." :
+						!probe.Local.Ready ? "Tap Ready when your setup is confirmed." :
+						waiting != roster.end() ? "Waiting for " + waiting->Info.Name + " to ready up." : "Waiting for lobby confirmation.");
 				} else lines.push_back("Up to " + std::to_string(probe.Capacity) + " players on this map.");
 				choices = {{1, "Back", 110, 410, 80}, {9, "Connection Help", 385, 410, 145, !probe.Starting()}};
-				if (mode == 1) choices.push_back({8, "Host IP", 195, 410, 85, !probe.Starting()});
-				choices.push_back({18, "Lobby Chat", 285, 410, 95, probe.Connected && !probe.Starting()});
+				if (mode == 1) choices.push_back({8, relayHost ? "Copy Code" : "Host IP", 195, 410, 85, !probe.Starting()});
+				choices.push_back({18, seenChat != probe.ChatRevision && !probe.ChatMuted ? "Chat (New)" : "Lobby Chat", 285, 410, 95, probe.Connected && !probe.Starting()});
 				if (!probe.Map.empty()) {
 					decorate = [&](int ox) { preview.Draw(Rect(400 + ox, 140, 130, 94), probe); };
 					choices.push_back({15, "Map Preview", 400, 236, 130, !probe.Starting()});
@@ -889,7 +905,11 @@ bool Local_Network(Menu & menu, bool internet = false)
 				if (!Android_Open_Connection_Help()) menu.Message("Connection Help", "Could not open help.");
 			}
 			else if (result == 8) {
-				if (!Android_Open_Host_Address()) menu.Message("Host IP", "Could not open address details.");
+				if (relayHost) {
+					Android_Room_Request("CHAT_COPY_ROOM", "", "", roomId, "", 0, 0, 0);
+					menu.Show("Room Code", {{1, "Back", 220, 395, 200}},
+						{"Room code copied.", roomId}, false, [&] { tick(); return probe.Starting(); });
+				} else if (!Android_Open_Host_Address()) menu.Message("Host IP", "Could not open address details.");
 			}
 			else if (result == 2) {
 				profileChoices.clear();
@@ -911,7 +931,10 @@ bool Local_Network(Menu & menu, bool internet = false)
 					Lobby_Profile(menu, seat->Info.Profile, tick, [&] { return probe.Starting(); });
 			}
 			else if (result == 3) { side = (side + 1) % sides.size(); probe.Set_Player(player, sides[side], profile); }
-			else if (result == 18) Lobby_Chat(menu, probe, tick);
+			else if (result == 18) {
+				Lobby_Chat(menu, probe, tick);
+				seenChat = probe.ChatRevision;
+			}
 			else if (result == 15) pickingSpawn = true;
 			else if (result == 13) {
 				probe.Set_Team_Colour((probe.Local.Team + 1) % (AndroidLanProbe::SPECTATOR + 1), probe.Local.Colour);
@@ -1738,6 +1761,25 @@ int Android_Main_Menu(void)
 }
 
 
+
+bool Android_Match_Chat_Button(int & x)
+{
+	if (!ScenarioActive || !GameActive || Session.Play || Session.Type == GAME_NORMAL || Session.Type == GAME_SKIRMISH
+		|| !Scen || Scen->IsInputLocked || AndroidMenuActive.load() || Movie_Is_Playing() || SpecialDialog != SDLG_NONE)
+		return false;
+	x = (VisibleSurface->Get_Width() - 64) / 2;
+	return true;
+}
+
+void Android_Match_Chat_Menu()
+{
+	Menu menu(true);
+	Surface * const previous = LogicalSurface;
+	auto const message = Compose_Chat(menu, "Message everyone in the match");
+	if (!message.empty() && GameActive) Chat_Send(message.c_str(), ChatScopeType::Everyone);
+	LogicalSurface = previous;
+	Map.Flag_To_Redraw(GS_REDRAW_ALL);
+}
 
 int Android_Game_Options_Menu(void)
 {
