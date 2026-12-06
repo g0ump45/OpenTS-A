@@ -1,54 +1,54 @@
 # OpenTS-A
 
-An Android port of [OpenTS](https://github.com/OpenTS-Developers/OpenTS), maintained by **GEARS0FUMP45**, for Command & Conquer: Tiberian Sun and Firestorm.
+**OpenTS-A** brings *Command & Conquer: Tiberian Sun* and its *Firestorm* expansion to Android. It’s a free, unofficial port of [OpenTS](https://github.com/OpenTS-Developers/OpenTS), maintained by **GEARS0FUMP45**.
 
-This port adds Modern Touch controls, phone menus, game-file importing, pinch zoom, campaign audio support and Android LAN multiplayer work. Development continues: sidebar video playback and minimap alignment need further device testing and refinement. More updates will follow, and more projects by GEARS0FUMP45 may come soon.
+Play the original campaigns and skirmishes with Modern Touch controls or a mouse and keyboard. Multiplayer includes LAN matches and experimental public lobbies, with room codes, chat, player profiles and match history.
 
-## Install
+**In development:** Co-Commanders is a campaign co-op mode where two players share one faction while using independent cameras, colour-coded selections and separate production queues. Check the release notes for what’s available in each build.
 
-1. Use **Android 8.0 or newer on a 64-bit ARM device**. Download the APK from [Releases](https://github.com/g0ump45/OpenTS-A/releases/latest) and allow installation when Android asks.
-2. On first launch, choose your game language and tap **Download freeware game files**. Keep the setup screen open until installation finishes. You can also import the game-files ZIP from [Releases](https://github.com/g0ump45/OpenTS-A/releases), or choose an existing game folder or ZIP.
-3. Open **Options > Game Controls > Touch Controls > Controls Guide** for instructions. Mouse and keyboard instructions are included there too.
+## Install on Android
 
-See [game-file requirements](docs/ANDROID-GAME-FILES.md) and [Android build instructions](docs/ANDROID-BUILD.md).
+1. On a **64-bit ARM device running Android 8.0 or newer**, download the Android **APK** under **Assets** on the [latest release page](https://github.com/g0ump45/OpenTS-A/releases/latest). Open it and follow Android’s installation prompts.
+2. Launch OpenTS-A, choose your game language and tap **Download freeware game files**. Keep the setup screen open until installation finishes.
+3. If you prefer a manual install, download the game-files ZIP from [GitHub Releases](https://github.com/g0ump45/OpenTS-A/releases) and select it with **Choose installation ZIP**. You can also import an existing installation folder. See the [game-file guide](docs/ANDROID-GAME-FILES.md) for compatible files and language options.
 
-The V1 APK uses a release signing key. Earlier debug builds use a different key;
-Android requires uninstalling those before installing V1. Export saves and game
-files first, because uninstalling can remove app data.
+For updates, use **Check for updates** in the app or install the latest release APK over your existing installation. If Android reports a signing mismatch, back up your saves and game files before uninstalling an older test build. For multiplayer, use matching builds and game data.
 
-## Modern Touch
+See the [Android build guide](docs/ANDROID-BUILD.md) if you want to build from source.
 
-Modern Touch is the enabled default; saved control adjustments remain compatible.
+## Modern Touch controls
 
 | Gesture | Action |
 | --- | --- |
-| Tap a unit | Select |
-| Tap ground / enemy | Move / attack with selected units |
-| Hold and drag | Pan the camera by default |
-| Double-tap a unit | Select the same type |
-| Drag on the second tap | Selection box by default |
+| Tap a unit | Select it |
+| Tap the ground or an enemy with units selected | Move or attack |
+| Hold and drag | Pan the battlefield by default |
+| Double-tap a unit | Select units of the same type |
+| Drag on the second tap | Draw a selection box by default |
 | Pinch | Zoom the battlefield |
-| Long-press ground | Attack-move |
-| Stationary two-finger tap, lifting both within 250 ms | Right-click at the first finger's position |
-| Hold a production icon for 0.5 seconds, then release | Pause production; repeat to cancel |
-| Touch near a battlefield edge | Scroll, when enabled |
+| Long-press the ground | Attack-move |
+| Stationary two-finger tap, lifting both within 250 ms | Right-click at the first finger’s position |
+| Hold a production icon for half a second, then release | Pause production. Repeat to cancel |
+| Touch near a battlefield edge | Scroll when edge scrolling is enabled |
 
-Tap **[+]** on the battlefield for groups 1-9. Tap a number to recall it or hold it for half a second and release to assign selected units. **Base** centres the camera. Set the panel to Bottom, Top or Hidden in Touch Controls.
+Turn **Swap pan / box drag** off to select with a single drag and pan by dragging on the second tap. Open **Groups +** beside the production sidebar to assign or recall control groups. Tap **Base** to centre the camera on your base.
 
-USB and Bluetooth mice/keyboards use physical clicks, drag selection and standard game shortcuts. The mouse wheel zooms the battlefield. Shift/Ctrl/Alt combinations and US-layout text entry are supported; touch controls remain available.
-
-Turn **Swap pan / box drag** off to use single-drag selection and second-tap camera panning.
-
-Physical mice use game targeting cursors and scroll only at the battlefield boundary. Arrow keys can be assigned in Keyboard. **Game Controls > Display** offers native, common phone/tablet and custom resolutions that apply after fully restarting.
-
-See the [touch-control guide](manual/content/systems/android-touch-controls.md) for settings.
+USB and Bluetooth mice and keyboards support game shortcuts, drag selection and wheel zoom. Open **Options → Game Controls → Touch Controls → Controls Guide** or see the [full touch-control guide](manual/content/systems/android-touch-controls.md).
 
 ## Support
 
-Support is optional. All features stay free; donations do not buy game files or content. Visit [Ko-fi](https://ko-fi.com/gears0fump45) or [GitHub Sponsors](https://github.com/sponsors/g0ump45). In a mission, open **Options > About OpenTS-A > Support Development**. From the main menu, open **Options > Game Controls > About OpenTS-A**.
+Support is optional. All features stay free. Donations do not buy game files or content. Support development on [Ko-fi](https://ko-fi.com/gears0fump45) or [GitHub Sponsors](https://github.com/sponsors/g0ump45). You can also find **Support Development** under **About OpenTS-A** in the game.
+
+## Special thanks
+
+A big thank-you to **Mark Feuerborn** for his ideas, suggestions, testing and bug reports. Mark put LAN multiplayer through its paces across Android, the Retroid Pocket 6 and the VisionFive 2. His detailed logs and screenshots helped me track down menu overlaps and investigate minimap alerts and multiplayer desyncs.
+
+Mark also ported **Dune II to an ESP32 microcontroller**. Check out his project on [Mark Feuerborn’s GitHub](https://github.com/MarkFeuerborn).
 
 ## Credits and licence
 
-Credit to the [OpenTS developers](https://github.com/OpenTS-Developers/OpenTS) for the engine this port builds on. **Westwood Studios** created Tiberian Sun and Firestorm; **Electronic Arts** published them. OpenTS-A is unofficial and is not affiliated with or endorsed by Electronic Arts.
+Thanks to the [OpenTS developers](https://github.com/OpenTS-Developers/OpenTS) for the engine behind this port.
 
-See [LICENSE.md](LICENSE.md) for GPLv3 and additional terms, and the included third-party notices. Game names and assets belong to their respective rights holders.
+**Westwood Studios** created Tiberian Sun and Firestorm, and **Electronic Arts** published them. OpenTS-A is an unofficial project and is independent of Electronic Arts. Game names and assets belong to their respective rights holders.
+
+See [LICENSE.md](LICENSE.md) for GPLv3 and additional terms, and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party notices.
