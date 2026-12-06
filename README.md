@@ -41,7 +41,7 @@ Support is optional. All features stay free. Donations do not buy game files or 
 
 ## Special thanks
 
-A big thank-you to **Mark Feuerborn** for his ideas, suggestions, testing and bug reports. Mark put LAN multiplayer through its paces across Android, the Retroid Pocket 6 and the VisionFive 2. His detailed logs and screenshots helped me track down menu overlaps and investigate minimap alerts and multiplayer desyncs.
+A big thank-you to **Mark Feuerborn** for his ideas, suggestions, testing and bug reports. Mark's suggestions brought OpenTS-A to multiple devices while he also put LAN multiplayer through its paces across Android, the Retroid Pocket 6 and the VisionFive 2. His detailed logs and screenshots helped me track down menu overlaps and investigate minimap alerts and multiplayer desyncs.
 
 Mark also ported **Dune II to an ESP32 microcontroller**. Check out his project on [Mark Feuerborn’s GitHub](https://github.com/MarkFeuerborn).
 
