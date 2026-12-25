@@ -178,7 +178,7 @@ Hold production icon 0.5 sec, release:	Удерживайте значок пр�
 Pause build; repeat to cancel	Производство остановится. Повторите для отмены.
 Hold ground 0.5 sec, release:	Удерживайте землю 0,5 с и отпустите.
 Attack-move (without dragging)	Движение с атакой. Не перетаскивайте палец.
-[+] groups: tap to recall, hold to assign	«+» группы: касание для выбора, удержание для назначения.
+[+] groups: tap to recall, hold to assign	Группы «+»: нажать — выбрать, удержать — назначить.
 Base: centre the camera on your base	«База» перемещает камеру к вашей базе.
 USB or Bluetooth mouse and keyboard	Мышь и клавиатура через USB или Bluetooth.
 Left click: Select or give orders	Левый клик выбирает цель или отдаёт приказ.
@@ -216,7 +216,7 @@ Force stop and reopen to apply the saved size.	Полностью закройт
 Menus stay readable; black bars keep the aspect ratio.	Чёрные поля сохраняют пропорции меню.
 Could not save the setting.	Не удалось сохранить настройку.
 Native size is unsupported or the setting could not be saved.	Размер не поддерживается или не сохранён.
-Hidden	Скрыты
+Hidden	Скрыта
 Bottom	Снизу
 Top	Сверху
 Touch Controls	Сенсорное управление
@@ -257,7 +257,7 @@ Visual Details	Детализация
 Sidebar Text	Текст на панели
 Target Lines	Линии приказов
 Tooltips	Подсказки
-Scroll Coasting	Инерция прокрутки
+Scroll Coasting	Инерция
 Check for updates	Проверить обновления
 Updates	Обновления
 Could not open update settings.	Не удалось открыть экран обновлений.
