@@ -580,9 +580,13 @@ bool MixFileClass::Offset(char const * filename, void ** realptr, MixFileClass *
 		if (Offset_In_Archive("INTRO.VQA", archive, realptr, mixfile, offset, size)) return true;
 		if (!Android_Russian_Game()) return false;
 		// Some Russian editions number the two original disc introductions from zero.
+		// Their movie expansion can supply dubbed copies of the disc's English videos.
 		char const * localized = strcmpi(filename, "INTR1.VQA") == 0 ? "INTR0.VQA" : "INTR1.VQA";
-		return Offset_In_Archive(localized, archive, realptr, mixfile, offset, size)
-			|| Offset_In_Archive(localized, "EXPAND04.MIX", realptr, mixfile, offset, size);
+		if (Offset_In_Archive(localized, "EXPAND04.MIX", realptr, mixfile, offset, size)) {
+			DebugString("Russian campaign intro: %s in EXPAND04.MIX\n", localized);
+			return true;
+		}
+		return Offset_In_Archive(localized, archive, realptr, mixfile, offset, size);
 	}
 	if (Offset_In_Archive(filename, nullptr, realptr, mixfile, offset, size)) return true;
 	return false;

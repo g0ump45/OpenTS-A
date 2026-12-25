@@ -100,7 +100,9 @@ joining other players.
 Some Russian editions store their cutscenes in a large numbered expansion MIX.
 Keep that archive with the installation. OpenTS-A reads individual files from
 it without caching the entire archive in memory. It also recognizes the Russian
-disc layout with `INTR0.VQA` for GDI and `INTR1.VQA` for Nod.
+disc layout with `INTR0.VQA` for GDI and `INTR1.VQA` for Nod. For these aliases,
+it prefers the copies in `EXPAND04.MIX`. The disc archive can contain an English
+soundtrack under the same name.
 
 ## Files and storage
 
