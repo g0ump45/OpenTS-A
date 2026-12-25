@@ -90,12 +90,31 @@ namespace CyrillicFont
 			std::array<std::uint32_t, 32> Rows{};
 		};
 
-		Mask Font_Mask(std::span<unsigned char const> font, int glyph)
+		struct Bitmap {
+			unsigned Width = 0;
+			unsigned Top = 0;
+			unsigned Height = 0;
+			unsigned Stride = 0;
+			bool Packed = false;
+			std::span<unsigned char const> Pixels;
+
+			unsigned Pixel(unsigned x, unsigned y) const
+			{
+				unsigned value = Pixels[y * Stride + (Packed ? x / 2 : x)];
+				return Packed ? (value >> (4 * (x % 2))) & 0x0f : value;
+			}
+		};
+
+		Bitmap Read_Bitmap(std::span<unsigned char const> font, unsigned glyph)
 		{
+			if (font.size() < 14 || glyph >= 256) return {};
 			auto offsets = Word(font, 6);
 			auto widths = Word(font, 8);
 			auto heights = Word(font, 12);
+			if (offsets + 2 * glyph + 2 > widths || widths + glyph >= font.size()
+				|| heights + 2 * glyph + 2 > font.size()) return {};
 			unsigned width = font[widths + glyph];
+			unsigned top = font[heights + 2 * glyph];
 			unsigned height = font[heights + 2 * glyph + 1];
 			unsigned offset = Word(font, offsets + 2 * glyph);
 			bool packed = font[2] != 2;
@@ -104,15 +123,43 @@ namespace CyrillicFont
 			unsigned stride = packed ? (width + 1) / 2 : width;
 			if (!width || !height || width > 32 || height > 32
 				|| offset > font.size() || stride * height > font.size() - offset) return {};
-			Mask mask{int(width), int(height)};
-			for (unsigned y = 0; y < height; ++y) {
-				for (unsigned x = 0; x < width; ++x) {
-					unsigned pixel = font[offset + y * stride + (packed ? x / 2 : x)];
-					if (packed) pixel = (pixel >> (4 * (x % 2))) & 0x0f;
-					if (pixel) mask.Rows[y] |= 1u << x;
+			return {width, top, height, stride, packed, font.subspan(offset, stride * height)};
+		}
+
+		Mask Font_Mask(std::span<unsigned char const> font, unsigned glyph)
+		{
+			auto bitmap = Read_Bitmap(font, glyph);
+			Mask mask{int(bitmap.Width), int(bitmap.Height)};
+			for (unsigned y = 0; y < bitmap.Height; ++y) {
+				for (unsigned x = 0; x < bitmap.Width; ++x) {
+					if (bitmap.Pixel(x, y)) mask.Rows[y] |= 1u << x;
 				}
 			}
 			return mask;
+		}
+
+		bool Has_Two_Dots(Bitmap const & accent)
+		{
+			int groups = 0;
+			bool previous = false;
+			for (unsigned x = 0; x < accent.Width; ++x) {
+				bool ink = false;
+				for (unsigned y = 0; y < accent.Height; ++y) ink |= accent.Pixel(x, y) != 0;
+				if (ink && !previous) ++groups;
+				previous = ink;
+			}
+			return groups == 2;
+		}
+
+		unsigned Period_Ink(Bitmap const & period)
+		{
+			for (unsigned y = 0; y < period.Height; ++y) {
+				for (unsigned x = 0; x < period.Width; ++x) {
+					unsigned ink = period.Pixel(x, y);
+				if (ink != 0 && ink != 2 && ink != 3 && ink <= 0x0f) return ink;
+				}
+			}
+			return 1;
 		}
 
 		int Similarity(Mask const & first, Mask const & second)
@@ -142,6 +189,43 @@ namespace CyrillicFont
 		if (code == 0x0451) return &Lower_Yo;
 		if (code == 0x2116) return &Numero;
 		return nullptr;
+	}
+
+	std::vector<unsigned char> Compose_Yo(std::span<unsigned char const> font, char32_t code)
+	{
+		if (code != U'\u0401' && code != U'\u0451') return {};
+		auto body = Read_Bitmap(font, code == U'\u0401' ? 0xc5 : 0xe5);
+		if (body.Width < 3 || !body.Height || (!body.Top && body.Height < 2)) return {};
+		std::vector<unsigned char> pixels(body.Stride * (body.Top + body.Height));
+		auto draw = [&](unsigned x, unsigned y, unsigned color) {
+			if (!color || color > 0x0f) return;
+			auto & dest = pixels[y * body.Stride + (body.Packed ? x / 2 : x)];
+			unsigned shift = body.Packed ? 4 * (x % 2) : 0;
+			unsigned mask = (body.Packed ? 0x0f : 0xff) << shift;
+			dest = static_cast<unsigned char>((dest & ~mask) | (color << shift));
+		};
+
+		// Some localized fonts retain the separate diaeresis from slot A8.
+		auto accent = Read_Bitmap(font, 0xa8);
+		if (accent.Width <= body.Width && accent.Height <= 3
+			&& accent.Top + accent.Height <= body.Top + 1 && Has_Two_Dots(accent)) {
+			unsigned left = (body.Width - accent.Width) / 2;
+			for (unsigned y = 0; y < accent.Height; ++y) {
+				for (unsigned x = 0; x < accent.Width; ++x) draw(left + x, accent.Top + y, accent.Pixel(x, y));
+			}
+		} else {
+			unsigned ink = Period_Ink(Read_Bitmap(font, '.'));
+			unsigned x = (body.Width - 1) / 4;
+			unsigned row = body.Top >= 2 ? body.Top - 2 : 0;
+			draw(x, row, ink);
+			draw(body.Width - 1 - x, row, ink);
+		}
+		for (unsigned y = 0; y < body.Height; ++y) {
+			// In tight cells share the first two body rows without moving the baseline.
+			unsigned row = std::max(1u, body.Top + y);
+			for (unsigned x = 0; x < body.Width; ++x) draw(x, row, body.Pixel(x, y));
+		}
+		return pixels;
 	}
 
 	bool Looks_Like_CP1251(std::span<unsigned char const> font)

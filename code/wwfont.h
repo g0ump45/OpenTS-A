@@ -35,6 +35,7 @@
 #include "surface.h"
 
 #include <cstddef>
+#include <vector>
 
 class ConvertClass;
 namespace CyrillicFont { struct Glyph; }
@@ -116,10 +117,12 @@ class WWFontClass : public FontClass
 		// Whether the glyphs follow Windows-1252 rather than code page 437.
 		bool IsWindows1252;
 		bool IsWindows1251;
+		std::vector<unsigned char> YoBitmaps[2];
 
 		int Raw_Width(void) const;
 		int Raw_Height(void) const;
 		int Glyph_Count(void) const;
 		unsigned char Glyph_Index(char32_t code) const;
 		CyrillicFont::Glyph const * Fallback_Glyph(char32_t code) const;
+		std::vector<unsigned char> const * Yo_Bitmap(char32_t code) const;
 };

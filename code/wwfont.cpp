@@ -95,8 +95,12 @@ WWFontClass::WWFontClass(void const * fontdata, bool isoutlined, int shadow, std
 	// A font with the full table is laid out as Windows-1252; the 12-point metal font stops
 	// at 219 glyphs and follows code page 437.
 	IsWindows1252 = Glyph_Count() >= 0xFF;
-	IsWindows1251 = Android_Russian_Game() && font_size
-		&& CyrillicFont::Looks_Like_CP1251({static_cast<unsigned char const *>(fontdata), font_size});
+	std::span<unsigned char const> font(static_cast<unsigned char const *>(fontdata), font_size);
+	IsWindows1251 = Android_Russian_Game() && CyrillicFont::Looks_Like_CP1251(font);
+	if (IsWindows1251) {
+		YoBitmaps[0] = CyrillicFont::Compose_Yo(font, U'\u0401');
+		YoBitmaps[1] = CyrillicFont::Compose_Yo(font, U'\u0451');
+	}
 	DebugString("WWFontClass: %d glyphs, %dx%d cell, %s order\n", Glyph_Count(), Raw_Width(), Raw_Height(),
 		IsWindows1251 ? "Windows-1251" : (IsWindows1252 ? "Windows-1252" : "code page 437"));
 }
@@ -275,6 +279,10 @@ unsigned char WWFontClass::Glyph_Index(char32_t code) const
 
 	int index;
 	if (IsWindows1251) {
+		if (code == U'\u0401' || code == U'\u0451') {
+			if (Yo_Bitmap(code) == nullptr) return('?');
+			return(code == U'\u0401' ? 0xc5 : 0xe5);
+		}
 		index = UTF8::Windows_1251_Index(code);
 	} else if (IsWindows1252) {
 		index = UTF8::Windows_1252_Glyph(code);
@@ -297,13 +305,16 @@ unsigned char WWFontClass::Glyph_Index(char32_t code) const
 
 CyrillicFont::Glyph const * WWFontClass::Fallback_Glyph(char32_t code) const
 {
-	if (!Android_Russian_Game()) return(nullptr);
-	CyrillicFont::Glyph const * glyph = CyrillicFont::Find(code);
-	if (glyph == nullptr) return(nullptr);
-	// Cyrillic font detection checks the consecutive А–я slots. Some localized
-	// fonts keep punctuation in the separate slots for Ё, ё and №.
-	if (code >= 0x0410 && code <= 0x044f && IsWindows1251 && Glyph_Index(code) != '?') return(nullptr);
-	return(glyph);
+	if (!Android_Russian_Game() || (IsWindows1251 && code != U'\u2116' && Glyph_Index(code) != '?')) return(nullptr);
+	return(CyrillicFont::Find(code));
+}
+
+
+std::vector<unsigned char> const * WWFontClass::Yo_Bitmap(char32_t code) const
+{
+	if (!IsWindows1251 || (code != U'\u0401' && code != U'\u0451')) return(nullptr);
+	auto const & bitmap = YoBitmaps[code == U'\u0451'];
+	return(bitmap.empty() ? nullptr : &bitmap);
 }
 
 
@@ -552,6 +563,12 @@ Point2D WWFontClass::Print(char const * string, Surface & surface, Rect const & 
 			int width = fontwidth[c];
 			int dheight = fontheight[c] >> 8;
 			int firstrow = fontheight[c] & 0xFF;
+			auto const * yo = Yo_Bitmap(code);
+			if (yo != nullptr) {
+				int row_bytes = FontData->FontCompress == 2 ? width : (width + 1) / 2;
+				dheight = static_cast<int>(yo->size() / row_bytes);
+				firstrow = 0;
+			}
 //			int height = dheight+firstrow;
 
 			/*
@@ -579,7 +596,7 @@ Point2D WWFontClass::Print(char const * string, Surface & surface, Rect const & 
 				**	data with clipping.
 				*/
 				if (FontData->FontCompress != (char) 2) { // if the font is the old style
-					unsigned char * dataptr = ((unsigned char *)FontData) + fontoffset[c];
+					unsigned char const * dataptr = yo ? yo->data() : ((unsigned char const *)FontData) + fontoffset[c];
 					void * drawbuff = (void*)(((char*)buffer) + ((ypos + firstrow) * surface.Stride()) + xpos * bbp);
 
 					for (int h = 0; h < dheight; h++) {
@@ -660,7 +677,7 @@ Point2D WWFontClass::Print(char const * string, Surface & surface, Rect const & 
 					}
 				} else {
 					// the font is of the new type
-					unsigned char * dataptr = ((unsigned char *)FontData) + fontoffset[c] + FontData->DataBlockOffset;
+					unsigned char const * dataptr = yo ? yo->data() : ((unsigned char const *)FontData) + fontoffset[c] + FontData->DataBlockOffset;
 					void * drawbuff = (void*)(((char*)buffer) + ((ypos + firstrow) * surface.Stride()) + xpos * bbp);
 
 					for (int h = 0; h < dheight; h++) {

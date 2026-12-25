@@ -40,6 +40,54 @@ namespace {
 		}
 		return font;
 	}
+
+	std::vector<unsigned char> Make_Yo_Font(bool packed)
+	{
+		constexpr unsigned offsets = 20;
+		constexpr unsigned widths = offsets + 512;
+		constexpr unsigned heights = widths + 256;
+		std::vector<unsigned char> font(heights + 512, 0);
+		auto word = [&](unsigned offset, unsigned value) {
+			font[offset] = static_cast<unsigned char>(value);
+			font[offset + 1] = static_cast<unsigned char>(value >> 8);
+		};
+		font[2] = packed ? 0 : 2;
+		word(6, offsets);
+		word(8, widths);
+		word(12, heights);
+		auto glyph = [&](unsigned index, unsigned top, std::initializer_list<std::array<unsigned char, 5>> rows) {
+			word(offsets + 2 * index, static_cast<unsigned>(font.size()));
+			font[widths + index] = 5;
+			font[heights + 2 * index] = static_cast<unsigned char>(top);
+			font[heights + 2 * index + 1] = static_cast<unsigned char>(rows.size());
+			for (auto const & row : rows) {
+				if (packed) {
+					font.push_back(row[0] | (row[1] << 4));
+					font.push_back(row[2] | (row[3] << 4));
+					font.push_back(row[4]);
+				} else {
+					font.insert(font.end(), row.begin(), row.end());
+				}
+			}
+		};
+		glyph(0xe5, 4, {{0, 4, 4, 4, 0}, {2, 5, 0, 5, 2}});
+		glyph(0xc5, 0, {{0, 6, 6, 6, 0}, {2, 5, 0, 5, 2}, {2, 7, 0, 7, 2}});
+		glyph(0xa8, 0, {{3, 3, 0, 3, 3}, {3, 11, 0, 11, 2}, {2, 2, 0, 2, 2}});
+		glyph('.', 3, {{0, 3, 15, 2, 0}});
+		return font;
+	}
+
+	std::vector<unsigned char> Unpack_Yo(std::vector<unsigned char> const & bitmap, bool packed)
+	{
+		if (!packed) return bitmap;
+		std::vector<unsigned char> result;
+		for (std::size_t row = 0; row < bitmap.size(); row += 3) {
+			for (unsigned x = 0; x < 5; ++x) {
+				result.push_back((bitmap[row + x / 2] >> (4 * (x % 2))) & 0x0f);
+			}
+		}
+		return result;
+	}
 }
 
 int main()
@@ -72,6 +120,15 @@ int main()
 	}
 	assert(CyrillicFont::Find(0x2116));
 	assert(!CyrillicFont::Find(U'A'));
+	for (bool packed : {false, true}) {
+		auto font = Make_Yo_Font(packed);
+		auto lower = Unpack_Yo(CyrillicFont::Compose_Yo(font, U'\u0451'), packed);
+		assert((lower == std::vector<unsigned char>{3, 3, 0, 3, 3, 3, 11, 0, 11, 2, 2, 2, 0, 2, 2,
+			0, 0, 0, 0, 0, 0, 4, 4, 4, 0, 2, 5, 0, 5, 2}));
+		auto upper = Unpack_Yo(CyrillicFont::Compose_Yo(font, U'\u0401'), packed);
+		assert((upper == std::vector<unsigned char>{0, 15, 0, 15, 0, 2, 5, 6, 5, 2, 2, 7, 0, 7, 2}));
+		assert(CyrillicFont::Compose_Yo({font.data(), 16}, U'\u0451').empty());
+	}
 
 	constexpr CyrillicFont::Glyph corners{8, {0x80, 0, 0, 0, 0, 0, 0, 0x01}};
 	std::array<bool, 9> reduced{};

@@ -6,6 +6,7 @@
 #include <array>
 #include <cstdint>
 #include <span>
+#include <vector>
 
 namespace CyrillicFont
 {
@@ -16,6 +17,7 @@ namespace CyrillicFont
 
 	Glyph const * Find(char32_t code);
 	bool Looks_Like_CP1251(std::span<unsigned char const> font);
+	std::vector<unsigned char> Compose_Yo(std::span<unsigned char const> font, char32_t code);
 
 	inline int Scaled_Width(Glyph const & glyph, int height)
 	{
