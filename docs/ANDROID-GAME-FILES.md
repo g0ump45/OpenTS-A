@@ -94,7 +94,8 @@ Keep the localized MIX files from the same installation. They can contain the
 fonts, briefings, tutorial text, speech, and videos for that edition. A missing
 or incompatible translation falls back to the available text. The game files
 you import determine which speech, cutscenes, and mission translations are
-available. Use matching game files when joining other players.
+available. Use matching game files and the same game-language setting when
+joining other players.
 
 Some Russian editions store their cutscenes in a large numbered expansion MIX.
 Keep that archive with the installation. OpenTS-A reads individual files from

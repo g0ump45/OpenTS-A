@@ -7,6 +7,8 @@ import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.DocumentsContract;
 import android.view.View;
 import android.view.WindowManager;
@@ -18,14 +20,21 @@ import java.util.zip.*;
 public class GameFilesActivity extends GameUiActivity {
     private static final int FOLDER = 1, ZIP = 2;
     private static final String GAME_LANGUAGE = "game-language";
+    private static final GameInstallState INSTALL = new GameInstallState();
     private TextView status;
     private Button folderButton, zipButton, downloadButton, doneButton, languageButton;
     private String gameLanguage = "en";
-    private volatile boolean cancelDownload;
-    private boolean downloading;
-    private long lastProgress;
-    private boolean busy, imported;
     private File destination;
+    private GameInstallState.Job shownJob;
+    private String shownMessage;
+    private boolean shownBusy;
+    private final Handler uiHandler = new Handler(Looper.getMainLooper());
+    private final Runnable refresh = new Runnable() {
+        @Override public void run() {
+            showInstallState();
+            uiHandler.postDelayed(this, 250);
+        }
+    };
 
     private static SharedPreferences setupPreferences(Context context) {
         return context.getSharedPreferences(GameFilesActivity.class.getSimpleName(), MODE_PRIVATE);
@@ -38,7 +47,6 @@ public class GameFilesActivity extends GameUiActivity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        if (state != null) imported = state.getBoolean("imported");
         destination = getExternalFilesDir(null);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         LinearLayout layout = new LinearLayout(this);
@@ -76,14 +84,19 @@ public class GameFilesActivity extends GameUiActivity {
         folderButton.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
         zipButton = button(imports, R.string.setup_choose_zip, () -> choose(ZIP));
         zipButton.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-        doneButton = button(actions, R.string.action_back, () -> { if (downloading) cancelDownload = true; else leave(); });
+        doneButton = button(actions, R.string.action_back, this::onBackPressed);
         setContentView(layout);
         showSelection(setupPreferences(this).contains(GAME_LANGUAGE));
     }
 
-    @Override protected void onSaveInstanceState(Bundle state) {
-        super.onSaveInstanceState(state);
-        state.putBoolean("imported", imported);
+    @Override protected void onStart() {
+        super.onStart();
+        refresh.run();
+    }
+
+    @Override protected void onStop() {
+        uiHandler.removeCallbacks(refresh);
+        super.onStop();
     }
 
     private int dp(int value) {
@@ -97,6 +110,9 @@ public class GameFilesActivity extends GameUiActivity {
     }
 
     private void updateControls() {
+        GameInstallState.Job job = INSTALL.current();
+        boolean busy = job != null && job.isRunning();
+        boolean downloading = busy && job.download;
         boolean canImport = !busy && destination != null;
         boolean download = GameLanguage.supportsDownload(gameLanguage);
         languageButton.setEnabled(!busy);
@@ -107,6 +123,18 @@ public class GameFilesActivity extends GameUiActivity {
         doneButton.setEnabled(!busy || downloading);
         doneButton.setText(downloading ? R.string.setup_cancel_download
             : needsRestart() ? R.string.setup_close_game : R.string.action_back);
+    }
+
+    private void showInstallState() {
+        GameInstallState.Job job = INSTALL.current();
+        boolean busy = job != null && job.isRunning();
+        String message = job == null ? null : job.message();
+        if (shownJob == job && shownBusy == busy && Objects.equals(shownMessage, message)) return;
+        if (job != null && (busy || gameLanguage.equals(job.language))) status.setText(message);
+        shownJob = job;
+        shownBusy = busy;
+        shownMessage = message;
+        updateControls();
     }
 
     private int languageSummary() {
@@ -128,9 +156,10 @@ public class GameFilesActivity extends GameUiActivity {
     }
 
     private void chooseLanguage() {
-        if (busy) return;
+        if (INSTALL.isRunning()) return;
         new AlertDialog.Builder(this).setTitle(R.string.setup_choose_language)
             .setSingleChoiceItems(GameLanguage.LABELS, Arrays.asList(GameLanguage.CODES).indexOf(gameLanguage), (dialog, which) -> {
+                if (INSTALL.isRunning()) { dialog.dismiss(); return; }
                 String selection = GameLanguage.CODES[which];
                 boolean localeChanged = GameLanguage.RUSSIAN.equals(selection) != GameLanguage.RUSSIAN.equals(gameLanguage);
                 gameLanguage = selection;
@@ -142,6 +171,7 @@ public class GameFilesActivity extends GameUiActivity {
     }
 
     private void choose(int mode) {
+        if (INSTALL.isRunning()) return;
         Intent intent = new Intent(mode == FOLDER ? Intent.ACTION_OPEN_DOCUMENT_TREE : Intent.ACTION_OPEN_DOCUMENT);
         if (mode == ZIP) { intent.setType("*/*"); intent.addCategory(Intent.CATEGORY_OPENABLE); }
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
@@ -151,35 +181,35 @@ public class GameFilesActivity extends GameUiActivity {
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
         if ((request != FOLDER && request != ZIP) || result != RESULT_OK || data == null
-            || data.getData() == null || busy || destination == null) return;
-        busy = true;
-        updateControls();
+            || data.getData() == null || destination == null) return;
+        GameInstallState.Job job = INSTALL.begin(gameLanguage, false, getString(R.string.setup_finding_files));
+        if (job == null) return;
         Uri uri = data.getData();
-        status.setText(R.string.setup_finding_files);
-        new Thread(() -> {
-            String message;
+        showInstallState();
+        startWorker(job, "OpenTS-import", () -> {
+            String message = job.message();
+            boolean imported = false;
             try (GameFilePolicy.ManualImport copy = new GameFilePolicy.ManualImport(destination, FreewareSetup.PENDING)) {
                 if (!destination.isDirectory() && !destination.mkdirs())
                     throw new IOException(getString(R.string.setup_storage_unavailable));
-                int count = request == FOLDER ? importFolder(uri, copy) : importZip(uri, copy);
+                int count = request == FOLDER ? importFolder(uri, copy, job) : importZip(uri, copy, job);
                 imported = count > 0;
-                GameLanguage.recordImported(destination, gameLanguage);
+                GameLanguage.recordImported(destination, job.language);
                 if (!new File(destination, FreewareSetup.PENDING).delete())
                     throw new IOException(getString(R.string.setup_finish_import_failed));
                 message = getString(R.string.setup_import_done, count, destination);
             } catch (Exception e) {
                 message = getString(R.string.setup_import_stopped, e.getMessage());
+            } catch (OutOfMemoryError e) {
+                message = getString(R.string.setup_download_memory);
+            } finally {
+                INSTALL.finish(job, message, imported);
             }
-            String finalMessage = message;
-            runOnUiThread(() -> {
-                busy = false; status.setText(finalMessage);
-                updateControls();
-            });
-        }, "OpenTS-import").start();
+        });
     }
 
     private void confirmDownload() {
-        if (busy || destination == null || !GameLanguage.supportsDownload(gameLanguage)) return;
+        if (INSTALL.isRunning() || destination == null || !GameLanguage.supportsDownload(gameLanguage)) return;
         new AlertDialog.Builder(this).setTitle(getString(R.string.setup_confirm_title, GameLanguage.label(gameLanguage)))
             .setMessage(getString(languageSummary()) + "\n\n" + getString(R.string.setup_confirm_details))
             .setNegativeButton(R.string.action_cancel, null)
@@ -187,16 +217,17 @@ public class GameFilesActivity extends GameUiActivity {
     }
 
     private void downloadFiles() {
-        busy = true; downloading = true; cancelDownload = false; lastProgress = 0;
-        updateControls();
-        status.setText(R.string.setup_preparing_download);
-        new Thread(() -> {
-            String message;
+        if (destination == null || !GameLanguage.supportsDownload(gameLanguage)) return;
+        GameInstallState.Job job = INSTALL.begin(gameLanguage, true, getString(R.string.setup_preparing_download));
+        if (job == null) return;
+        showInstallState();
+        startWorker(job, "OpenTS-freeware-setup", () -> {
+            String message = job.message();
+            boolean imported = false;
             try {
-                int count = FreewareSetup.install(destination, gameLanguage, text -> {
-                    if (cancelDownload) throw new java.io.InterruptedIOException(getString(R.string.download_cancelled));
-                    long now = android.os.SystemClock.elapsedRealtime();
-                    if (now - lastProgress >= 500) { progress(text); lastProgress = now; }
+                int count = FreewareSetup.install(destination, job.language, text -> {
+                    if (job.isCancelled()) throw new InterruptedIOException(getString(R.string.download_cancelled));
+                    job.progress(text);
                 });
                 imported = true;
                 message = getString(R.string.setup_download_done, count);
@@ -204,21 +235,20 @@ public class GameFilesActivity extends GameUiActivity {
                 message = getString(R.string.setup_download_stopped, e.getMessage());
             } catch (OutOfMemoryError e) {
                 message = getString(R.string.setup_download_memory);
+            } finally {
+                INSTALL.finish(job, message, imported);
             }
-            String finalMessage = message;
-            runOnUiThread(() -> {
-                busy = false; downloading = false; status.setText(finalMessage);
-                updateControls();
-            });
-        }, "OpenTS-freeware-setup").start();
+        });
     }
 
-    @Override protected void onDestroy() {
-        cancelDownload = true;
-        super.onDestroy();
+    private void startWorker(GameInstallState.Job job, String name, Runnable work) {
+        try {
+            new Thread(work, name).start();
+        } catch (RuntimeException | OutOfMemoryError e) {
+            INSTALL.finish(job, getString(R.string.setup_worker_failed), false);
+            showInstallState();
+        }
     }
-
-    private void progress(String text) { runOnUiThread(() -> status.setText(text)); }
 
     private void scan(Uri tree, String id, String prefix, Map<String,Uri> files, Set<String> visited, int depth) throws IOException {
         if (depth > 12 || visited.size() > 10000) throw new IOException(getString(R.string.setup_folder_large));
@@ -238,13 +268,13 @@ public class GameFilesActivity extends GameUiActivity {
         }
     }
 
-    private int importFolder(Uri tree, GameFilePolicy.ManualImport copy) throws IOException {
+    private int importFolder(Uri tree, GameFilePolicy.ManualImport copy, GameInstallState.Job job) throws IOException {
         Map<String,Uri> files = new LinkedHashMap<>();
         scan(tree, DocumentsContract.getTreeDocumentId(tree), "", files, new HashSet<>(), 0);
         Map<String,String> plan = GameFilePolicy.plan(files.keySet());
         long total = 0; int count = 0;
         for (Map.Entry<String,String> entry : plan.entrySet()) {
-            progress(getString(R.string.setup_copying, ++count, plan.size(), entry.getKey()));
+            job.progress(getString(R.string.setup_copying, ++count, plan.size(), entry.getKey()));
             try (InputStream source = getContentResolver().openInputStream(files.get(entry.getValue()))) {
                 if (source == null) throw new IOException(getString(R.string.setup_cannot_open, entry.getValue()));
                 total += copy.copy(source, entry.getKey(), GameFilePolicy.MAX_BYTES - total);
@@ -253,10 +283,10 @@ public class GameFilesActivity extends GameUiActivity {
         return count;
     }
 
-    private int importZip(Uri uri, GameFilePolicy.ManualImport copy) throws IOException {
+    private int importZip(Uri uri, GameFilePolicy.ManualImport copy, GameInstallState.Job job) throws IOException {
         File archive = File.createTempFile("opents-source-", ".zip", getCacheDir());
         try {
-            progress(getString(R.string.setup_reading_zip));
+            job.progress(getString(R.string.setup_reading_zip));
             try (InputStream input = getContentResolver().openInputStream(uri); FileOutputStream output = new FileOutputStream(archive)) {
                 if (input == null) throw new IOException(getString(R.string.setup_zip_unreadable));
                 byte[] buffer = new byte[65536]; int length; long total = 0;
@@ -286,7 +316,7 @@ public class GameFilesActivity extends GameUiActivity {
                 if (required > destination.getUsableSpace()) throw new IOException(getString(R.string.setup_zip_space));
                 int count = 0; long total = 0;
                 for (Map.Entry<String,String> entry : plan.entrySet()) {
-                    progress(getString(R.string.setup_importing, ++count, plan.size(), entry.getKey()));
+                    job.progress(getString(R.string.setup_importing, ++count, plan.size(), entry.getKey()));
                     try (InputStream source = zip.getInputStream(entries.get(entry.getValue()))) {
                         total += copy.copy(source, entry.getKey(), GameFilePolicy.MAX_BYTES - total);
                     }
@@ -296,10 +326,21 @@ public class GameFilesActivity extends GameUiActivity {
         } finally { archive.delete(); }
     }
 
-    @Override public void onBackPressed() { if (downloading) cancelDownload = true; else if (!busy) leave(); }
+    @Override public void onBackPressed() {
+        if (INSTALL.isRunning()) INSTALL.cancelDownload();
+        else leave();
+    }
+
+    private static boolean importPending(File directory) {
+        return directory != null && new File(directory, FreewareSetup.PENDING).exists();
+    }
+
+    static boolean setupRequired(File directory) {
+        return INSTALL.blocksGame() || importPending(directory);
+    }
 
     private boolean needsRestart() {
-        return imported || (destination != null && new File(destination, FreewareSetup.PENDING).isFile());
+        return INSTALL.needsRestart() || importPending(destination);
     }
 
     private void leave() {

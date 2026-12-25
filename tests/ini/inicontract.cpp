@@ -563,6 +563,8 @@ int main(void)
 		char text[3] = { 'x', 'x', 'x' };
 		Check(ini.Get_String("Briefing", "1", "", text, sizeof(text)) == 1 && std::strcmp(text, "A") == 0,
 			"a narrow fixed buffer never splits a Cyrillic character");
+		Check(ini.Get_TextBlock("Briefing", text, sizeof(text)) == 1 && std::strcmp(text, "A") == 0,
+			"a briefing buffer stops at its first truncated entry before adding another separator");
 
 		char block[5] = { 'x', 'x', 'x', 'x', 'x' };
 		Check(ini.Get_TextBlock("Briefing", block, sizeof(block)) == 4 && std::strcmp(block, "A\xD0\xB6 ") == 0,

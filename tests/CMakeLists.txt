@@ -113,3 +113,5 @@ opents_add_test(cyrillic_font_test NAME cyrillic_font
     SOURCES android_importer/CyrillicFontTest.cpp ENGINE cyrillic_font.cpp)
 opents_add_test(language_resources_test NAME language_resources
     SOURCES language_resources/LanguageResourcesTest.cpp ENGINE language_resources.cpp)
+target_compile_options(cyrillic_font_test PRIVATE /UNDEBUG)
+target_compile_options(language_resources_test PRIVATE /UNDEBUG)

@@ -72,4 +72,17 @@ int main()
 	}
 	assert(CyrillicFont::Find(0x2116));
 	assert(!CyrillicFont::Find(U'A'));
+
+	constexpr CyrillicFont::Glyph corners{8, {0x80, 0, 0, 0, 0, 0, 0, 0x01}};
+	std::array<bool, 9> reduced{};
+	CyrillicFont::Draw(corners, 3, 3, [&](int x, int y) { reduced[3 * y + x] = true; });
+	assert((reduced == std::array<bool, 9>{true, false, false, false, false, false, false, false, true}));
+
+	auto * descender = CyrillicFont::Find(0x0429);
+	assert(descender);
+	std::array<bool, 6> bottom{};
+	CyrillicFont::Draw(*descender, 6, 6, [&](int x, int y) {
+		if (y == 5) bottom[x] = true;
+	});
+	assert((bottom == std::array<bool, 6>{false, false, false, false, false, true}));
 }

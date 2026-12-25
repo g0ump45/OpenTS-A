@@ -182,7 +182,10 @@ public class UpdatesActivity extends GameUiActivity {
     }
     private void leave() {
         cancelled = true;
-        if (getIntent().getBooleanExtra("launch_game", false)) startActivity(new Intent(this, GameActivity.class));
+        if (getIntent().getBooleanExtra("launch_game", false)) {
+            Class<?> next = GameFilesActivity.setupRequired(getExternalFilesDir(null)) ? GameFilesActivity.class : GameActivity.class;
+            startActivity(new Intent(this, next));
+        }
         finish();
     }
     @Override public void onBackPressed() { leave(); }

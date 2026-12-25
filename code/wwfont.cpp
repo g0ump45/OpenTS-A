@@ -532,7 +532,9 @@ Point2D WWFontClass::Print(char const * string, Surface & surface, Rect const & 
 					surface.Fill_Rect(background, convertref.Convert_Pixel(remap[0]));
 				}
 				int color = remap[1] == remap[0] ? remap[4] : remap[1];
-				CyrillicFont::Draw_To_Surface(*glyph, surface, cliprect, Point2D(xpos, ypos), height, convertref.Convert_Pixel(color));
+				if (color != 0) {
+					CyrillicFont::Draw_To_Surface(*glyph, surface, cliprect, Point2D(xpos, ypos), height, convertref.Convert_Pixel(color));
+				}
 				xpos += advance;
 				continue;
 			}

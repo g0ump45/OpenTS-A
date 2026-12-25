@@ -67,13 +67,19 @@
 
 extern char const * Android_Fetch_String(int id);
 
+static char const * Data_Basename(char const * path)
+{
+	char const * basename = path;
+	for (char const * character = path; *character; ++character) {
+		if (*character == '/' || *character == '\\') basename = character + 1;
+	}
+	return basename;
+}
+
 char const * Android_Mission_Text_Section(CCINIClass const & ini, char const * scenario)
 {
 	if (!Android_Russian_Game() || ini.Is_Present(scenario)) return scenario;
-	char const * basename = scenario;
-	for (char const * character = scenario; *character; ++character) {
-		if (*character == '/' || *character == '\\') basename = character + 1;
-	}
+	char const * basename = Data_Basename(scenario);
 	return *basename && ini.Is_Present(basename) ? basename : scenario;
 }
 
@@ -481,8 +487,14 @@ void Briefing(Menu & menu)
 			if (briefing[0]) text = briefing;
 		}
 	}
-	AudioHandle const narration = voiceover[0]
-		? AudioEngine.Open_Stream(voiceover, AUDIO_GROUP_SPEECH, 1.0f, false) : AudioHandle();
+	std::string narration_file = voiceover;
+	if (Android_Russian_Game() && !narration_file.empty() && !CCFileClass(voiceover).Is_Available()) {
+		// The importer flattens assets and stores their names in uppercase.
+		narration_file = Data_Basename(voiceover);
+		for (char & ch : narration_file) if (ch >= 'a' && ch <= 'z') ch -= 'a' - 'A';
+	}
+	AudioHandle const narration = !narration_file.empty()
+		? AudioEngine.Open_Stream(narration_file.c_str(), AUDIO_GROUP_SPEECH, 1.0f, false) : AudioHandle();
 	if (text.empty()) text = Menu_Label("No briefing text is available for this mission.");
 	auto lines = Wrap(text);
 	size_t page = 0;
@@ -596,8 +608,11 @@ bool Save_Menu(Menu & menu, int mode)
 		std::vector<Choice> choices;
 		if (mode == 1) choices.push_back({1, "Create New Save", 130, 88, 380});
 		for (size_t i = page; i < std::min(page + 5, saves.size()); ++i) {
-			std::string label = saves[i].Description + "  [" + saves[i].Filename + "]";
-			choices.push_back({100 + int(i - page), Shorten_Label(label, 43, "..."), 110, 130 + int(i - page) * 44, 420, mode != 2 || saves[i].Valid});
+			std::string const file_label = "  [" + saves[i].Filename + "]";
+			std::string const label = Android_Russian_Game() && file_label.size() < 40
+				? Shorten_Label(saves[i].Description, 43 - file_label.size(), "...") + file_label
+				: Shorten_Label(saves[i].Description + file_label, 43, "...");
+			choices.push_back({100 + int(i - page), label, 110, 130 + int(i - page) * 44, 420, mode != 2 || saves[i].Valid});
 		}
 		choices.push_back({2, "Previous", 110, 390, 125, page != 0});
 		choices.push_back({3, "Next", 255, 390, 125, page + 5 < saves.size()});

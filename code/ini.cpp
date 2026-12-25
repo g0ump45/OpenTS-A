@@ -868,13 +868,14 @@ int INIClass::Get_TextBlock(char const * section, char * buffer, int len) const
 			}
 		}
 
-		Get_String(section, Get_Entry(section, index), "", buffer, len);
-
-		int partial = strlen(buffer);
+		char const * key = Get_Entry(section, index);
+		INIEntry const * entry = Find_Entry(section, key);
+		bool const truncated = entry != NULL && entry->Value.size() >= (std::size_t)len;
+		int partial = Get_String(section, key, "", buffer, len);
 		total += partial;
 		buffer += partial;
 		len -= partial;
-		if (len <= 1) break;
+		if (truncated || len <= 1) break;
 	}
 	return(total);
 }

@@ -47,6 +47,7 @@
     <string name="setup_zip_space">Not enough free space to import this ZIP.</string>
     <string name="setup_importing">Importing %1$d of %2$d: %3$s</string>
     <string name="setup_finish_import_failed">Cannot finish game-file import. Retry the import.</string>
+    <string name="setup_worker_failed">Cannot start game-file setup. Retry the operation.</string>
     <string name="host_ip_title">Host IP address</string>
     <string name="host_ip_description">Give the public IPv4 address to the internet player. Lookup uses api.ipify.org over HTTPS. A VPN can change the address shown; this is not a port-reachability test.</string>
     <string name="host_ip_copy">Copy public IP</string>

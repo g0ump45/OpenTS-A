@@ -47,6 +47,7 @@
     <string name="setup_zip_space">Не хватает свободного места для импорта этого ZIP.</string>
     <string name="setup_importing">Импорт %1$d из %2$d: %3$s</string>
     <string name="setup_finish_import_failed">Не удалось завершить импорт. Повторите попытку.</string>
+    <string name="setup_worker_failed">Не удалось запустить установку игровых файлов. Повторите попытку.</string>
     <string name="host_ip_title">IP-адрес создателя лобби</string>
     <string name="host_ip_description">Передайте публичный IPv4 игроку, который подключается через интернет. Адрес определяется через api.ipify.org по HTTPS. VPN может изменить результат. Доступность портов при этом не проверяется.</string>
     <string name="host_ip_copy">Копировать публичный IP</string>

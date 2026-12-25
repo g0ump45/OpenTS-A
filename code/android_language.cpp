@@ -3,6 +3,7 @@
 #include "language/language.h"
 #include "language_resources.h"
 #include <fstream>
+#include <mutex>
 #include <vector>
 
 #ifdef __ANDROID__
@@ -797,7 +798,7 @@ static void Load_Russian_Menu_Strings(AAssetManager * assets)
     }
 }
 
-void Android_Init_Language(AAssetManager * assets)
+static void Load_Installed_Language(AAssetManager * assets)
 {
     std::ifstream choice(".opents-game-language");
     std::string language;
@@ -818,6 +819,14 @@ void Android_Init_Language(AAssetManager * assets)
     if (!file.read(reinterpret_cast<char *>(bytes.data()), bytes.size())) return;
     if (Android_Russian_Game()) Read_Russian_Language_Strings(bytes, strings);
     else Read_Language_Strings(bytes, code, strings);
+}
+
+void Android_Init_Language(AAssetManager * assets)
+{
+    // Import restarts the process. A recreated Activity can coexist briefly
+    // with an engine that still holds pointers to the installed strings.
+    static std::once_flag initialized;
+    std::call_once(initialized, Load_Installed_Language, assets);
 }
 
 char const * Android_Fetch_String(int id)

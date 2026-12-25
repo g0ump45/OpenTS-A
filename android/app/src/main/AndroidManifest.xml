@@ -6,7 +6,7 @@
     <application android:label="OpenTS-A" android:icon="@drawable/opents_a_icon" android:hasCode="true" android:extractNativeLibs="true">
         <activity android:name=".GameActivity"
             android:screenOrientation="sensorLandscape"
-            android:exported="true"
+            android:exported="false"
             android:configChanges="orientation|keyboard|keyboardHidden|navigation|screenSize">
             <meta-data android:name="android.app.lib_name" android:value="GameD" />
 
