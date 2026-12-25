@@ -67,7 +67,9 @@ Attack-move continues toward its destination when the patrol scan finds no enemy
 
 ## Game-file setup
 
-Choose the game language before downloading files. See
+Choose the game language before downloading or importing files. For Russian,
+choose **Русский** and import an existing installation with the folder or ZIP
+picker. See
 [Android game-file setup](../../../docs/ANDROID-GAME-FILES.md) for available
 languages, source downloads and storage requirements.
 

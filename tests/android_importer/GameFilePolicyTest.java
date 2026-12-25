@@ -16,6 +16,22 @@ public class GameFilePolicyTest {
             Collections.swap(paths, start, index);
         }
     }
+
+    private static void interruptManualCopy(GameFilePolicy.ManualImport copy, Path pending) throws IOException {
+        InputStream broken = new InputStream() {
+            public int read() throws IOException {
+                check(Files.isRegularFile(pending));
+                throw new IOException("Interrupted copy");
+            }
+        };
+        try {
+            copy.copy(broken, "TIBSUN.MIX", 100);
+            throw new AssertionError("Expected read to fail");
+        } catch (IOException expected) {
+            check("Interrupted copy".equals(expected.getMessage()));
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         Map<String,String> plan = GameFilePolicy.plan(Arrays.asList("Install/tibsun.mix", "Install/LANGUAGE.MIX", "Install/SUN.INI", "Install/KEYBOARD.INI", "Install/game.exe", "Install/save.sav", "Install/Movies/MOVIES01.MIX"));
         check(plan.size() == 3 && plan.containsKey("TIBSUN.MIX") && plan.containsKey("MOVIES01.MIX"));
@@ -50,6 +66,7 @@ public class GameFilePolicyTest {
         check(rejected);
         Path directory = Files.createTempDirectory("opents-import-test");
         Path target = directory.resolve("TIBSUN.MIX");
+        Path pending = directory.resolve(".opents-setup-pending");
         try {
             Files.write(target, new byte[]{7});
             InputStream broken = new InputStream() { public int read() throws IOException { throw new IOException("Interrupted copy"); } };
@@ -62,7 +79,25 @@ public class GameFilePolicyTest {
             GameFilePolicy.copyAtomic(new ByteArrayInputStream(new byte[]{2,3}), directory.toFile(), "TIBSUN.MIX", 100);
             check(Arrays.equals(Files.readAllBytes(target), new byte[]{2,3}));
             try (java.util.stream.Stream<Path> files = Files.list(directory)) { check(files.count() == 1); }
-        } finally { Files.deleteIfExists(target); Files.deleteIfExists(directory); }
-        System.out.println("PASS: automatic file selection, settings/save exclusions, root detection, order-independent root precedence, ambiguous-copy rejection, traversal rejection, atomic replacement and interrupted copies");
+
+            try (GameFilePolicy.ManualImport copy = new GameFilePolicy.ManualImport(directory.toFile(), pending.getFileName().toString())) {
+                interruptManualCopy(copy, pending);
+            }
+            check(!Files.exists(pending) && Arrays.equals(Files.readAllBytes(target), new byte[]{2,3}));
+
+            Files.createFile(pending);
+            try (GameFilePolicy.ManualImport copy = new GameFilePolicy.ManualImport(directory.toFile(), pending.getFileName().toString())) {
+                interruptManualCopy(copy, pending);
+            }
+            check(Files.isRegularFile(pending));
+            Files.delete(pending);
+
+            try (GameFilePolicy.ManualImport copy = new GameFilePolicy.ManualImport(directory.toFile(), pending.getFileName().toString())) {
+                copy.copy(new ByteArrayInputStream(new byte[]{4}), "TIBSUN.MIX", 100);
+                interruptManualCopy(copy, pending);
+            }
+            check(Files.isRegularFile(pending) && Arrays.equals(Files.readAllBytes(target), new byte[]{4}));
+        } finally { Files.deleteIfExists(pending); Files.deleteIfExists(target); Files.deleteIfExists(directory); }
+        System.out.println("PASS: automatic file selection, settings/save exclusions, root detection, order-independent root precedence, ambiguous-copy rejection, traversal rejection, atomic replacement and pending-marker recovery");
     }
 }

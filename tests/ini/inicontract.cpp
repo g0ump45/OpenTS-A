@@ -558,6 +558,18 @@ int main(void)
 	}
 
 	{
+		INIClass ini;
+		Read(ini, "[Briefing]\n1=A\xD0\xB6\n2=\xD1\x91\n");
+		char text[3] = { 'x', 'x', 'x' };
+		Check(ini.Get_String("Briefing", "1", "", text, sizeof(text)) == 1 && std::strcmp(text, "A") == 0,
+			"a narrow fixed buffer never splits a Cyrillic character");
+
+		char block[5] = { 'x', 'x', 'x', 'x', 'x' };
+		Check(ini.Get_TextBlock("Briefing", block, sizeof(block)) == 4 && std::strcmp(block, "A\xD0\xB6 ") == 0,
+			"a briefing buffer that fits only the separator is NUL terminated");
+	}
+
+	{
 		// The digest stored in a Windows-1252 file was taken over the bytes that file held,
 		// so what a transcoded database saves has to convert back to them unchanged.
 		INIClass ini;

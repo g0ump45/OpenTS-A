@@ -109,3 +109,7 @@ if(ANDROID)
 endif()
 
 opents_add_test(android_pointer_layout_test NAME android_pointer_layout SOURCES android_pointer_layout_test.cpp)
+opents_add_test(cyrillic_font_test NAME cyrillic_font
+    SOURCES android_importer/CyrillicFontTest.cpp ENGINE cyrillic_font.cpp)
+opents_add_test(language_resources_test NAME language_resources
+    SOURCES language_resources/LanguageResourcesTest.cpp ENGINE language_resources.cpp)

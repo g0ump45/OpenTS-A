@@ -1,9 +1,9 @@
 # Android game-file import
 
 With game data installed, Android opens the Tiberian Sun / Firestorm selector.
-The selector has no **Import Game Files** button. Firestorm requires its installed
-expansion data. When game data is absent, the Android importer opens automatically
-because the graphical selector itself needs game assets.
+From the main menu, open **Options → Game Controls → Game Files** to import another
+installation. Firestorm requires its installed expansion data. When game data is
+absent, the Android importer opens automatically.
 
 ## Download during first-run setup
 
@@ -73,6 +73,33 @@ remain excluded. Existing English installations need no migration.
 **Choose folder** provides the same automatic selection for a
 folder accessible through Android's file picker, including supported USB storage.
 Android controls which folders and storage providers the picker exposes.
+
+## Import a Russian installation
+
+1. Copy your installed Russian Tiberian Sun or Tiberian Sun + Firestorm folder to a
+   location the Android file picker can open. A ZIP of that installation also works.
+2. On the setup screen, select **Русский** as the game language. Use the folder or ZIP
+   picker. Russian uses manual import.
+3. Keep `TIBSUN.MIX`, `LANGUAGE.DLL` and your installation's other game assets
+   together. Keep the expansion files, including `FIRESTRM.INI`, if you want to
+   play Firestorm. Close and reopen OpenTS-A when import finishes.
+
+Import replaces files with matching names. If you are switching between
+different editions, back up your saves and start with a clean game-data directory
+to avoid keeping archives from the previous edition.
+
+The engine reads Russian string resources both from Russian-tagged
+`LANGUAGE.DLL` files and from Cyrillic entries in English-tagged string tables.
+Keep the localized MIX files from the same installation. They can contain the
+fonts, briefings, tutorial text, speech, and videos for that edition. A missing
+or incompatible translation falls back to the available text. The game files
+you import determine which speech, cutscenes, and mission translations are
+available. Use matching game files when joining other players.
+
+Some Russian editions store their cutscenes in a large numbered expansion MIX.
+Keep that archive with the installation. OpenTS-A reads individual files from
+it without caching the entire archive in memory. It also recognizes the Russian
+disc layout with `INTR0.VQA` for GDI and `INTR1.VQA` for Nod.
 
 ## Files and storage
 

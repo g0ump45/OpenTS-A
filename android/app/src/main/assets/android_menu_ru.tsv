@@ -1,0 +1,346 @@
+# OpenTS-A Android menu labels. UTF-8, source label and translation separated by a tab.
+Main Menu	Главное меню
+New Campaign	Новая кампания
+New Game	Новая игра
+Local Wi-Fi	Локальная сеть
+Internet	Интернет
+Intro / Sneak Peek	Вступительный ролик
+Exit	Выход
+Load Game	Загрузить игру
+Save Game	Сохранить игру
+Delete Game	Удалить сохранение
+Abort Mission	Прервать миссию
+Restart Mission	Начать миссию заново
+Surrender	Сдаться
+Resume Mission	Продолжить миссию
+Game Controls	Управление
+Restate Briefing	Брифинг
+Sound	Звук
+Keyboard	Клавиатура
+Campaign	Кампания
+Skirmish	Схватка
+Back	Назад
+Next	Далее
+Previous	Назад
+Start	Начать
+Difficulty	Сложность
+Easy	Легко
+Normal	Обычно
+Hard	Сложно
+Music Tracks	Музыка
+Mission Objectives	Задачи миссии
+Options	Настройки
+Options Menu	Настройки
+Confirm	Подтвердить
+Cancel	Отмена
+Yes	Да
+No	Нет
+OK	ОК
+On	вкл.
+Off	выкл.
+Delete	Удалить
+Space	Пробел
+Clear	Очистить
+Save	Сохранить
+Base	База
+Import Game Files	Импорт игровых файлов
+Game Files	Игровые файлы
+Could not open the Android importer.	Не удалось открыть импорт файлов.
+The intro movie is not installed.	Вступительный ролик не установлен.
+Install GMENU.MIX and its NEWMENU.INI artwork.	Установите GMENU.MIX с данными меню NEWMENU.INI.
+Unsaved progress will be lost.	Несохранённый прогресс будет потерян.
+Are you sure?	Вы уверены?
+No installed campaigns were found.	Установленные кампании не найдены.
+No playable skirmish maps or sides were found.	Нет доступных карт или сторон для схватки.
+Select Map	Выбрать карту
+AI Players	Игроков ИИ
+AI	ИИ
+Tech Level	Тех. уровень
+Crates	Ящики
+Short Game	Короткая игра
+Fog of War	Туман войны
+Starting Units	Начальные войска
+Choose fewer AI players or a larger map.	Уменьшите число игроков ИИ или выберите большую карту.
+The selected map could not be opened.	Не удалось открыть выбранную карту.
+No installed multiplayer maps or sides.	Нет установленных сетевых карт или сторон.
+Internet - Direct IP	Интернет — прямое подключение
+Host Lobby	Создать комнату
+Join by IP	Войти по IP
+Find LAN Hosts	Найти комнаты в сети
+Connection Help	Справка по подключению
+Both routers: forward UDP 49153 to the phone.	На обоих роутерах направьте UDP 49153 на телефон.
+Host router: also forward UDP 49152.	На роутере хозяина направьте также UDP 49152.
+Use matching builds and game data.	Нужны одинаковые версии и игровые данные.
+LAN Match	Игра по локальной сети
+LAN match	Игра по локальной сети
+Both devices must use this build on the same Wi-Fi.	Подключите оба устройства с этой версией к одной сети Wi-Fi.
+1v1: bases, no AI or crates.	Один на один, с базами, без ИИ и ящиков.
+1v1: 10000 credits, bases, no AI or crates.	Один на один: 10 000 кредитов, базы, без ИИ и ящиков.
+Could not open help.	Не удалось открыть справку.
+Connect	Подключиться
+Host IPv4 address	IPv4-адрес хозяина
+Enter the host's public IPv4 address	Введите публичный IPv4-адрес хозяина.
+Invalid address	Неверный адрес
+Enter four numbers from 0 to 255, separated by dots.	Введите четыре числа от 0 до 255 через точку.
+LAN launch failed	Не удалось запустить сетевую игру
+Could not prepare the selected match.	Не удалось подготовить выбранную игру.
+Name	Имя
+Up to 23 letters or numbers	До 23 латинских букв и цифр.
+Save Name	Сохранить имя
+Peer	Другой игрок
+Peer: Ready	Другой игрок готов.
+Peer: Not ready	Другой игрок ещё не готов.
+Cannot open gameplay port. Back and retry.	Порт игры недоступен. Вернитесь и повторите попытку.
+Checking gameplay connection...	Проверяем игровое соединение…
+Map or peer side is missing locally.	На устройстве нет карты или стороны другого игрока.
+Checking content: map/rules must match.	Проверяем совпадение карты и правил.
+Starting match - waiting for peer...	Запуск игры. Ждём второго игрока…
+Both ready - host can start the match.	Оба готовы. Хозяин может начать игру.
+Confirm the setup, then tap Ready.	Проверьте параметры и нажмите «Готов».
+Host IP	IP хозяина
+Side	Сторона
+Map	Карта
+Credits	Кредиты
+Not Ready	Не готов
+Ready	Готов
+Start Game	Начать игру
+Join	Войти
+Player Name	Имя игрока
+Could not open address details.	Не удалось открыть сведения об адресе.
+LAN transport is unavailable.	Локальная сеть недоступна.
+Cannot open LAN socket.	Не удалось открыть сетевой порт.
+Waiting for a player...	Ждём игрока…
+Searching local Wi-Fi...	Поиск в локальной сети…
+Enter the host IPv4 address.	Введите IPv4-адрес хозяина.
+Connecting to	Подключение к
+Connected	Подключено
+Player disconnected. Waiting...	Игрок отключился. Ждём…
+Connection timed out. Searching...	Время ожидания истекло. Продолжаем поиск…
+Timed out. Back and check IP / port forwarding.	Время ожидания истекло. Проверьте IP и порты.
+The other player disconnected.	Другой игрок отключился.
+LAN test stopped: the games went out of sync.	Сетевая игра остановлена из-за рассинхронизации.
+No briefing text is available for this mission.	Текст брифинга для этой миссии недоступен.
+Unreadable save	Сохранение не читается
+Name Your Save	Название сохранения
+Up to 32 characters	До 32 символов.
+Russian Keys	Рус.
+Latin Keys	Лат.
+Uppercase	АБВ
+Lowercase	абв
+Create New Save	Создать сохранение
+No saved games found.	Сохранения не найдены.
+Save failed	Ошибка сохранения
+No free save filename is available.	Не найдено свободное имя файла сохранения.
+Overwrite this save?	Перезаписать сохранение?
+Load this save?	Загрузить сохранение?
+Delete this save?	Удалить сохранение?
+Game saved	Игра сохранена
+Load failed	Ошибка загрузки
+This save could not be loaded.	Не удалось загрузить сохранение.
+Save deleted	Сохранение удалено
+Delete failed	Ошибка удаления
+Stop Music	Выключить музыку
+Music	Музыка
+Sound Effects	Звуковые эффекты
+Voice	Голоса
+Shuffle	Случайный порядок
+Repeat	Повтор
+Up	Вверх
+Down	Вниз
+Left	Влево
+Right	Вправо
+More Keys	Другие клавиши
+Unassign	Снять назначение
+Unassigned	Не назначено
+Choose Keyboard Shortcut	Назначение клавиш
+Keyboard Commands	Команды клавиатуры
+Replace existing shortcut?	Заменить назначение клавиши?
+Could not save keyboard settings.	Не удалось сохранить настройки клавиатуры.
+Controls Guide	Справка по управлению
+Modern Touch	Современное управление
+Original Touch (disabled)	Исходное управление (отключено)
+Original Touch	Исходное управление
+Mouse + Keyboard	Мышь и клавиатура
+Choose a control scheme to see how it works.	Выберите схему управления для просмотра.
+Tap unit: Select	Коснитесь бойца, чтобы выбрать его.
+Tap ground: Move (after tap interval)	Коснитесь земли, чтобы идти. Дождитесь интервала.
+Tap enemy: Attack	Коснитесь врага, чтобы атаковать.
+Hold + drag: Pan camera	Удерживайте и ведите палец для прокрутки.
+Drag, then release: Box-select units	Проведите пальцем и отпустите для выбора рамкой.
+Double-tap unit: Select same type	Двойное касание выбирает бойцов того же типа.
+Second tap + drag: Box-select units	Проведите после второго касания для выбора рамкой.
+Second tap + drag: Pan camera	Проведите после второго касания для прокрутки.
+Pinch: Zoom battlefield	Сводите и разводите пальцы для изменения масштаба.
+Two-finger tap: Right click	Касание двумя пальцами заменяет правый клик.
+Keep still; lift both within 0.25 sec	Не двигайте пальцы и уберите оба за 0,25 с.
+Right click uses first finger position	Правый клик происходит в точке первого касания.
+Hold production icon 0.5 sec, release:	Удерживайте значок производства 0,5 с и отпустите.
+Pause build; repeat to cancel	Производство остановится. Повторите для отмены.
+Hold ground 0.5 sec, release:	Удерживайте землю 0,5 с и отпустите.
+Attack-move (without dragging)	Движение с атакой. Не перетаскивайте палец.
+[+] groups: tap to recall, hold to assign	«+» группы: касание для выбора, удержание для назначения.
+Base: centre the camera on your base	«База» перемещает камеру к вашей базе.
+USB or Bluetooth mouse and keyboard	Мышь и клавиатура через USB или Bluetooth.
+Left click: Select or give orders	Левый клик выбирает цель или отдаёт приказ.
+Left drag: Select units in a box	Перетаскивание левой кнопкой выделяет рамкой.
+Right click: Cancel / deselect	Правый клик отменяет приказ или выделение.
+Mouse wheel: Zoom battlefield	Колесо мыши меняет масштаб.
+Move cursor to edge: Scroll, if enabled	Курсор у края прокручивает карту, если это разрешено.
+Keyboard: Standard game shortcuts	Действуют стандартные команды клавиатуры.
+Shift / Ctrl / Alt combinations work	Работают сочетания с Shift, Ctrl и Alt.
+View or change bindings in Keyboard	Назначения можно изменить в разделе «Клавиатура».
+Text entry uses the US keyboard layout	Ввод с клавиатуры использует раскладку США.
+Touch controls remain available	Сенсорное управление остаётся доступным.
+Touch: Left click	Касание заменяет левый клик.
+Touch + drag: Left-click drag	Перетаскивание с касанием заменяет левый клик с движением.
+Double-tap: Right click	Двойное касание заменяет правый клик.
+Uses the original mouse-style controls.	Повторяет исходное управление мышью.
+Width	Ширина
+Height	Высота
+Custom Resolution	Своё разрешение
+Choose a field; tap digits or type on your keyboard.	Выберите поле и введите цифры.
+Landscape, minimum 640 x 480. Restart to apply.	От 640 × 480, альбомный формат. Перезапустите игру.
+Display	Экран
+Use landscape 640x480 to 3840x2400, up to 8.3M pixels. Storage must be writable.	640 × 480–3840 × 2400, до 8,3 млн пикселей, запись доступна.
+Phone / Tablet Resolutions	Разрешения телефона и планшета
+Could not save the resolution.	Не удалось сохранить разрешение.
+Display Resolution	Разрешение экрана
+Auto	Авто
+Native display	Разрешение устройства
+Phone / Tablet Sizes	Размеры телефона и планшета
+Custom Width / Height	Свои ширина и высота
+Active	Текущее
+Saved	Сохранённое
+Saved resolution is active.	Сохранённое разрешение применяется.
+Force stop and reopen to apply the saved size.	Полностью закройте и снова запустите игру.
+Menus stay readable; black bars keep the aspect ratio.	Чёрные поля сохраняют пропорции меню.
+Could not save the setting.	Не удалось сохранить настройку.
+Native size is unsupported or the setting could not be saved.	Размер не поддерживается или не сохранён.
+Hidden	Скрыты
+Bottom	Снизу
+Top	Сверху
+Touch Controls	Сенсорное управление
+Scheme: Modern Touch	Схема: современное управление
+Scheme: Original Touch	Схема: исходное управление
+Swap pan / box drag	Поменять прокрутку и рамку
+Edge scrolling	Прокрутка у края
+Camera speed	Скорость камеры
+Double-tap	Интервал двойного касания
+ms	мс
+Tactical shortcuts	Тактическая панель
+Reset Controls	Сбросить управление
+Control Schemes	Схемы управления
+Modern Touch (active)	Современное управление (активно)
+Classic Cursor - coming later	Классический курсор (позже)
+Advanced Touch - coming later	Расширенное управление (позже)
+Modern Touch is the only enabled scheme.	Доступна только современная схема управления.
+Settings active, but could not save to storage.	Настройки применены, но не сохранены.
+Reset touch controls?	Сбросить сенсорное управление?
+Restore the default Modern Touch controls?	Вернуть исходные настройки современной схемы?
+Support OpenTS-A	Поддержать OpenTS-A
+Support development by GEARS0FUMP45.	Поддержите разработку GEARS0FUMP45.
+Donations are optional. All features stay free.	Пожертвования добровольны. Все функции бесплатны.
+Support does not purchase game files or content.	Пожертвования не дают доступа к игровым данным.
+Links open in your browser.	Ссылки открываются в браузере.
+Unofficial; not affiliated with Electronic Arts.	Неофициальный проект, не связан с Electronic Arts.
+Could not open a browser. Please try again later.	Не удалось открыть браузер. Повторите попытку позже.
+About OpenTS-A	Об OpenTS-A
+Support Development	Поддержать разработку
+OpenTS Project	Проект OpenTS
+Android port by GEARS0FUMP45.	Порт для Android от GEARS0FUMP45.
+Based on OpenTS by the OpenTS developers.	На основе движка команды OpenTS.
+Tiberian Sun was created by Westwood Studios	Tiberian Sun разработала Westwood Studios,
+and published by Electronic Arts.	а выпустила Electronic Arts.
+Game Speed	Скорость игры
+Scroll Rate	Скорость прокрутки
+Visual Details	Детализация
+Sidebar Text	Текст на панели
+Target Lines	Линии приказов
+Tooltips	Подсказки
+Scroll Coasting	Инерция прокрутки
+Check for updates	Проверить обновления
+Updates	Обновления
+Could not open update settings.	Не удалось открыть экран обновлений.
+
+# Strings added by OpenTS, absent from the original language table.
+Place Building	Разместить здание
+Enters placement mode for the completed building waiting on the sidebar.	Позволяет разместить готовое здание с панели строительства.
+To Team:	Команде:
+To Observers:	Зрителям:
+to team	команде
+to observers	зрителям
+to %s	игроку %s
+Chat	Чат
+Message to All	Сообщение всем
+Starts a message to every player.	Открывает ввод сообщения всем игрокам.
+Message to Team	Сообщение команде
+Starts a message to your allies, or to the other observers while you watch.	Открывает ввод сообщения союзникам или зрителям.
+Auto-saving...	Автосохранение…
+The game could not be auto-saved.	Не удалось автоматически сохранить игру.
+Auto-Save %d: %s	Автосохранение %d: %s
+Multiplayer Game (Auto-Save)	Сетевая игра (автосохранение)
+The game could not be saved.	Не удалось сохранить игру.
+Repeat Last Building	Повторить строительство
+Queues the last structure that was built, while it is still on the sidebar.	Добавляет в очередь последнее построенное здание, если оно доступно на панели.
+Repeat Last Infantry	Повторить подготовку пехоты
+Queues the last infantry that was trained, while it is still on the sidebar.	Ставит в очередь последний подготовленный тип пехоты, если он ещё доступен.
+Repeat Last Vehicle	Повторить выпуск техники
+Queues the last vehicle that was built, while it is still on the sidebar.	Ставит в очередь последнюю построенную машину, если она ещё доступна.
+Repeat Last Aircraft	Повторить выпуск авиации
+Queues the last aircraft that was built, while it is still on the sidebar.	Ставит в очередь последний выпущенный летательный аппарат, если он ещё доступен.
+Scroll North-East	Прокрутить на северо-восток
+Scroll tactical map to the north-east.	Прокручивает поле боя на северо-восток.
+Scroll South-East	Прокрутить на юго-восток
+Scroll tactical map to the south-east.	Прокручивает поле боя на юго-восток.
+Scroll South-West	Прокрутить на юго-запад
+Scroll tactical map to the south-west.	Прокручивает поле боя на юго-запад.
+Scroll North-West	Прокрутить на северо-запад
+Scroll tactical map to the north-west.	Прокручивает поле боя на северо-запад.
+Jump Camera West	К западному краю
+Jump tactical map to the west edge of the map.	Перемещает камеру к западному краю карты.
+Jump Camera East	К восточному краю
+Jump tactical map to the east edge of the map.	Перемещает камеру к восточному краю карты.
+Jump Camera North	К северному краю
+Jump tactical map to the north edge of the map.	Перемещает камеру к северному краю карты.
+Jump Camera South	К южному краю
+Jump tactical map to the south edge of the map.	Перемещает камеру к южному краю карты.
+Music: Previous Track	Музыка: предыдущая композиция
+Plays the previous music track.	Воспроизводит предыдущую композицию.
+Music: Next Track	Музыка: следующая композиция
+Plays the next music track.	Воспроизводит следующую композицию.
+Now Playing: %s	Сейчас играет: %s
+Veterancy Filter	Выбрать по званию
+Narrows a mixed selection to its highest rank, and cycles through the ranks when pressed again.	Выбирает бойцов с высшим званием. Повторное нажатие перебирает звания.
+Veterancy Filter (Add Lower)	Добавить младших по званию
+Adds the next lower rank back to a filtered selection.	Добавляет бойцов следующего младшего звания к отфильтрованному выделению.
+Health Filter	Выбрать по здоровью
+Narrows a mixed selection to its most damaged units, and cycles through the health bands when pressed again.	Выбирает самых повреждённых бойцов. Повторное нажатие перебирает уровни здоровья.
+Health Filter (Add Lower)	Добавить бойцов с большим здоровьем
+Adds the next healthier band back to a filtered selection.	Добавляет к выделению бойцов со следующим уровнем здоровья.
+Select One Less	Снять выделение с одного
+Removes the last unit from the selection.	Снимает выделение с последнего бойца.
+Quick Save	Быстрое сохранение
+Saves the game to the quick save file.	Сохраняет игру в файл быстрого сохранения.
+Quick Load	Быстрая загрузка
+Loads the quick save file.	Загружает быстрое сохранение.
+Quick Save: %s	Быстрое сохранение: %s
+No quick save to load.	Быстрое сохранение не найдено.
+%s wants to skip the video.	%s хочет пропустить ролик.
+You want to skip the video.	Вы хотите пропустить ролик.
+%d players want to skip the video.	Хотят пропустить ролик: %d.
+Press ESC to agree. (%d/%d)	Нажмите Esc для согласия. (%d/%d)
+Waiting for other players... (%d/%d)	Ждём остальных игроков… (%d/%d)
+Desynced	Рассинхронизация
+Quit	Выход
+Loading in %d seconds...	До загрузки: %d с…
+Loading in 1 second...	До загрузки: 1 с…
+Loading the saved game...	Загрузка сохранения…
+Type here to chat...	Введите сообщение…
+Difficulty: %s	Сложность: %s
+Add To Team %2d	Добавить в группу %2d
+Adds the selected units to team %d and selects the whole team.	Добавляет выделенных бойцов в группу %d и выбирает всю группу.
+Game saved.	Игра сохранена.
+Game auto-saved.	Игра автоматически сохранена.
+Unable to read scenario %s: its map data is damaged.	Не удалось прочитать сценарий %s. Данные карты повреждены.
+Connection quality target: %s.	Целевое качество связи: %s.
+%s (rung %u)	%s (уровень %u)

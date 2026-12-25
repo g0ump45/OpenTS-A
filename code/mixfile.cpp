@@ -43,6 +43,8 @@
 
 #include "always.h"
 
+#include "android_objectives.h"
+
 #include "mixfile.h"
 
 #include "bsearch.h"
@@ -212,6 +214,20 @@ MixFileClass::MixFileClass(char const * filename, PKey const * key) :
 	*/
 	List.Add_Tail(this);
 }
+
+#ifdef __ANDROID__
+bool MixFileClass::Fits_In_Loose_File(int file_size) const
+{
+	if (!HeaderBuffer || DataStart < 0 || DataStart > file_size
+		|| DataSize < 0 || DataSize > file_size - DataStart) return false;
+	for (int index = 0; index < Count; ++index) {
+		SubBlock const & entry = HeaderBuffer[index];
+		if (entry.Offset < 0 || entry.Offset > DataSize
+			|| entry.Size < 0 || entry.Size > DataSize - entry.Offset) return false;
+	}
+	return true;
+}
+#endif
 
 
 /***********************************************************************************************
@@ -560,7 +576,14 @@ bool MixFileClass::Offset(char const * filename, void ** realptr, MixFileClass *
 	char const * archive = filename && strcmpi(filename, "INTR1.VQA") == 0 ? "MOVIES01.MIX"
 		: filename && strcmpi(filename, "INTR2.VQA") == 0 ? "MOVIES02.MIX" : nullptr;
 	// Combined installations can contain misleading embedded faction aliases.
-	if (archive) return Offset_In_Archive("INTRO.VQA", archive, realptr, mixfile, offset, size);
+	if (archive) {
+		if (Offset_In_Archive("INTRO.VQA", archive, realptr, mixfile, offset, size)) return true;
+		if (!Android_Russian_Game()) return false;
+		// Some Russian editions number the two original disc introductions from zero.
+		char const * localized = strcmpi(filename, "INTR1.VQA") == 0 ? "INTR0.VQA" : "INTR1.VQA";
+		return Offset_In_Archive(localized, archive, realptr, mixfile, offset, size)
+			|| Offset_In_Archive(localized, "EXPAND04.MIX", realptr, mixfile, offset, size);
+	}
 	if (Offset_In_Archive(filename, nullptr, realptr, mixfile, offset, size)) return true;
 	return false;
 #else

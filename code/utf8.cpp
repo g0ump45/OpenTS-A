@@ -23,6 +23,19 @@
 
 namespace {
 
+// Windows-1251 places the Russian alphabet (apart from Yo) at 0xC0 through 0xFF.
+// The undefined byte 0x98 is kept as U+0098 so legacy files can round-trip.
+constexpr char32_t Windows_1251_High[64] = {
+	0x0402, 0x0403, 0x201A, 0x0453, 0x201E, 0x2026, 0x2020, 0x2021,
+	0x20AC, 0x2030, 0x0409, 0x2039, 0x040A, 0x040C, 0x040B, 0x040F,
+	0x0452, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014,
+	0x0098, 0x2122, 0x0459, 0x203A, 0x045A, 0x045C, 0x045B, 0x045F,
+	0x00A0, 0x040E, 0x045E, 0x0408, 0x00A4, 0x0490, 0x00A6, 0x00A7,
+	0x0401, 0x00A9, 0x0404, 0x00AB, 0x00AC, 0x00AD, 0x00AE, 0x0407,
+	0x00B0, 0x00B1, 0x0406, 0x0456, 0x0491, 0x00B5, 0x00B6, 0x00B7,
+	0x0451, 0x2116, 0x0454, 0x00BB, 0x0458, 0x0405, 0x0455, 0x0457,
+};
+
 // The code points at Windows-1252 bytes 0x80 to 0x9F. The five the code page leaves
 // undefined keep their own values, so every byte survives a round trip.
 constexpr char32_t Windows_1252_High[32] = {
@@ -345,6 +358,60 @@ std::size_t UTF8::Boundary_Before(char const * text, std::size_t limit)
 		cut--;
 	}
 	return(cut);
+}
+
+
+std::string UTF8::From_Windows_1251(std::string_view text)
+{
+	std::string result;
+	result.reserve(text.size());
+
+	for (unsigned char byte : text) {
+		if (byte < 0x80) {
+			result.push_back((char)byte);
+		} else {
+			char32_t code = byte < 0xC0 ? Windows_1251_High[byte - 0x80] : 0x0410 + byte - 0xC0;
+			char encoded[MAX_SEQUENCE];
+			result.append(encoded, Encode(code, encoded));
+		}
+	}
+	return(result);
+}
+
+
+std::string UTF8::To_Windows_1251(std::string_view text)
+{
+	std::string result;
+	result.reserve(text.size());
+
+	std::size_t offset = 0;
+	while (offset < text.size()) {
+		int length;
+		bool valid;
+		char32_t code = Decode_Sequence(text.data() + offset, text.size() - offset, length, valid);
+		offset += length;
+
+		int index = Windows_1251_Index(code);
+		result.push_back(index < 0 ? '?' : (char)index);
+	}
+	return(result);
+}
+
+
+int UTF8::Windows_1251_Index(char32_t code)
+{
+	if (code < 0x80) {
+		return((int)code);
+	}
+	if (code >= 0x0410 && code <= 0x044F) {
+		return(0xC0 + (int)(code - 0x0410));
+	}
+	for (int index = 0; index < 64; index++) {
+		if (Windows_1251_High[index] == code) {
+			return(0x80 + index);
+		}
+	}
+	return(-1);
 }
 
 

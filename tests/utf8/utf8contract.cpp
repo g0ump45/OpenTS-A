@@ -107,6 +107,14 @@ int main(void)
 	Check(UTF8::From_Windows_1252("\x81") == "\xC2\x81", "a byte the code page leaves undefined keeps its own value");
 	Check(UTF8::From_Windows_1252("ascii") == "ascii", "ASCII passes through the Windows-1252 transcode unchanged");
 
+	Check(UTF8::From_Windows_1251("\xA8\xE6, \xB8\xE6 \xB9") == "\xD0\x81\xD0\xB6, \xD1\x91\xD0\xB6 \xE2\x84\x96",
+		"Windows-1251 letters, both forms of Yo, and the number sign decode to UTF-8");
+	Check(UTF8::Windows_1251_Index(0x0410) == 0xC0 && UTF8::Windows_1251_Index(0x044F) == 0xFF
+		&& UTF8::Windows_1251_Index(0x0401) == 0xA8 && UTF8::Windows_1251_Index(0x0451) == 0xB8,
+		"Windows-1251 font indices use the Cyrillic block and Yo positions");
+	Check(UTF8::Windows_1251_Index(0x1F600) == -1, "an unsupported code point has no Windows-1251 index");
+	Check(UTF8::To_Windows_1251("\xF0\x9F\x98\x80") == "?", "a code point outside Windows-1251 becomes a question mark");
+
 	Check(UTF8::To_Windows_1252("caf\xC3\xA9 \xE2\x82\xAC") == "caf\xE9 \x80", "e acute and the euro sign go back to their Windows-1252 bytes");
 	Check(UTF8::To_Windows_1252("\xE2\x84\x83") == "?", "a code point outside Windows-1252 becomes a question mark");
 	Check(UTF8::To_Windows_1252(UTF8::From_Windows_1252("na\xEFve \x93quoted\x94")) == "na\xEFve \x93quoted\x94", "Windows-1252 text survives a round trip");
@@ -120,6 +128,8 @@ int main(void)
 		}
 		Check(UTF8::To_Windows_1252(UTF8::From_Windows_1252(every)) == every,
 			"every Windows-1252 byte survives a round trip");
+		Check(UTF8::To_Windows_1251(UTF8::From_Windows_1251(every)) == every,
+			"every Windows-1251 byte survives a round trip");
 	}
 
 	Check(UTF8::Windows_1252_Index('A') == 'A', "ASCII keeps its byte in Windows-1252");

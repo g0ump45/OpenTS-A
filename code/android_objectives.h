@@ -3,6 +3,12 @@
 #include <cstdint>
 #include <string_view>
 
+#ifdef __ANDROID__
+bool Android_Russian_Game(void);
+#else
+inline bool Android_Russian_Game(void) { return false; }
+#endif
+
 inline char const * Android_Spanish_Objective(int id, char const * text)
 {
 	if (!text) return text;

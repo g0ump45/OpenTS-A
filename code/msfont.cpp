@@ -14,8 +14,10 @@
 #include "_mixfile.h"
 #include "_palette.h"
 #include "_surface.h"
+#include "android_objectives.h"
 #include "ccfile.h"
 #include "convert.h"
+#include "cyrillic_font_surface.h"
 #include "data.h"
 #include "dbgprint.h"
 #include "draw.h"
@@ -28,6 +30,7 @@
 #include "shapeset.h"
 #include "utf8.h"
 
+#include <algorithm>
 #include <cstring>
 
 
@@ -324,6 +327,11 @@ int MSFont::Get_Character_Width(char32_t code)
 	}
 
 	if (code > ' ') {
+		if (auto * glyph = Android_Russian_Game() ? CyrillicFont::Find(code) : nullptr) {
+			auto reference = FontFile->Get_Rect(Glyph_Frame(U'A') + 2);
+			int height = reference.Is_Valid() ? reference.Height : FontHeight;
+			return(CyrillicFont::Scaled_Width(*glyph, height) + 1);
+		}
 		int shape_frame = Glyph_Frame(code);
 		return(FontFile->Get_Rect(shape_frame + 2).Width + 1);
 	}
@@ -347,9 +355,6 @@ void MSFont::Draw_Character(Surface * surface, char32_t code, int x, int y, int 
 	}
 
 	if (code > ' ') {
-
-		int shape_frame = Glyph_Frame(code);
-
 		if (do_sound == true && frame == 0) {
 			void * sample = Sounds[rand() % 3].Sample;
 			if (sample != NULL) {
@@ -357,6 +362,18 @@ void MSFont::Draw_Character(Surface * surface, char32_t code, int x, int y, int 
 			}
 		}
 
+		if (auto * glyph = Android_Russian_Game() ? CyrillicFont::Find(code) : nullptr) {
+			auto reference = FontFile->Get_Rect(Glyph_Frame(U'A') + 2);
+			int height = reference.Is_Valid() ? reference.Height : FontHeight;
+			int top = reference.Is_Valid() ? reference.Y : 0;
+			int brightness = std::clamp(frame + 1, 1, 3);
+			int color = surface->Bytes_Per_Pixel() == 2 ? DSurface::Build_Hicolor_Pixel(
+				Red * brightness / 3, Green * brightness / 3, Blue * brightness / 3) : 68;
+			CyrillicFont::Draw_To_Surface(*glyph, *surface, surface->Get_Rect(),
+				Point2D(x, y + top), height, color);
+			return;
+		}
+		int shape_frame = Glyph_Frame(code);
 		Draw_Shape(*surface, *Drawer, FontFile, shape_frame + frame, Point2D(x - FontFile->Get_Rect(shape_frame + 2).X, y), surface->Get_Rect(), SHAPE_WIN_REL);
 	}
 }
@@ -379,12 +396,7 @@ void MSFont::Draw_String(Surface * surface, char const * string, int x, int y, i
 			current_x = x;
 			y += FontHeight;
 		} else {
-			if (code > ' ') {
-				int shape_frame = Glyph_Frame(code);
-
-				Draw_Shape(*surface, *Drawer, FontFile, shape_frame + frame, Point2D(current_x - FontFile->Get_Rect(shape_frame + 2).X, y), surface->Get_Rect(), SHAPE_WIN_REL);
-			}
-
+			Draw_Character(surface, code, current_x, y, frame, false);
 			current_x += Get_Character_Width(code);
 		}
 	}

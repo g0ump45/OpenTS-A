@@ -41,8 +41,9 @@ bool Compatible_Language_Format(std::string const & original, std::string const 
     return signature != "invalid" && signature == Format(translated);
 }
 
-bool Read_Language_Strings(std::span<unsigned char const> bytes, unsigned language,
-    std::map<unsigned, std::string> & strings)
+namespace {
+bool Read_Strings(std::span<unsigned char const> bytes, unsigned language,
+    std::map<unsigned, std::string> & strings, bool exact_language, bool cyrillic_only)
 {
     strings.clear();
     try {
@@ -91,7 +92,9 @@ bool Read_Language_Strings(std::span<unsigned char const> bytes, unsigned langua
                 languages &= 0x7fffffff;
                 for (unsigned l = 0, language_count = entries(languages); l < language_count; ++l) {
                     size_t leaf = resource(languages + 16 + l * 8, 8);
-                    if ((r.Dword(leaf) & 0x3ff) != language || (r.Dword(leaf + 4) & 0x80000000)) continue;
+                    unsigned const id_language = r.Dword(leaf);
+                    if ((exact_language ? id_language : id_language & 0x3ff) != language
+                        || (r.Dword(leaf + 4) & 0x80000000)) continue;
                     size_t data = resource(r.Dword(leaf + 4), 16);
                     unsigned length = r.Dword(data + 4);
                     size_t position = resolve(r.Dword(data), length), end = position + length;
@@ -100,6 +103,7 @@ bool Read_Language_Strings(std::span<unsigned char const> bytes, unsigned langua
                         unsigned units = r.Word(position); position += 2;
                         if (units > 4096 || units * 2 > end - position) throw std::out_of_range("language string");
                         std::string text;
+                        bool has_cyrillic = false;
                         for (unsigned u = 0; u < units; ++u) {
                             unsigned code = r.Word(position); position += 2;
                             if (code >= 0xd800 && code <= 0xdbff) {
@@ -108,9 +112,11 @@ bool Read_Language_Strings(std::span<unsigned char const> bytes, unsigned langua
                                 if (low < 0xdc00 || low > 0xdfff) throw std::out_of_range("language surrogate");
                                 code = 0x10000 + ((code - 0xd800) << 10) + low - 0xdc00;
                             } else if ((code >= 0xdc00 && code <= 0xdfff) || code == 0) throw std::out_of_range("language character");
+                            has_cyrillic |= code >= 0x0400 && code <= 0x052f;
                             Append_UTF8(text, code);
                         }
-                        if (!text.empty()) strings.emplace((id - 1) * 16 + s, std::move(text));
+                        if (!text.empty() && (!cyrillic_only || has_cyrillic))
+                            strings.emplace((id - 1) * 16 + s, std::move(text));
                     }
                     break;
                 }
@@ -118,4 +124,21 @@ bool Read_Language_Strings(std::span<unsigned char const> bytes, unsigned langua
         }
         return !strings.empty();
     } catch (std::out_of_range const &) { strings.clear(); return false; }
+}
+}
+
+bool Read_Language_Strings(std::span<unsigned char const> bytes, unsigned language,
+    std::map<unsigned, std::string> & strings)
+{
+    return Read_Strings(bytes, language, strings, false, false);
+}
+
+bool Read_Russian_Language_Strings(std::span<unsigned char const> bytes,
+    std::map<unsigned, std::string> & strings)
+{
+    Read_Language_Strings(bytes, 0x19, strings);
+    // Some Russian installations replace the contents of the en-US resource table.
+    std::map<unsigned, std::string> legacy;
+    if (Read_Strings(bytes, 0x0409, legacy, true, true)) strings.merge(legacy);
+    return !strings.empty();
 }

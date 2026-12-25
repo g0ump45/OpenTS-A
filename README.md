@@ -14,6 +14,8 @@ Play the original campaigns and skirmishes with Modern Touch controls or a mouse
 
 For updates, use **Check for updates** in the app or install the latest release APK over your existing installation. If Android reports a signing mismatch, back up your saves and game files before uninstalling an older test build. For multiplayer, use matching builds and game data.
 
+For Russian, select **Русский** and import your existing Russian installation as a folder or ZIP. See [Russian game-file import](docs/ANDROID-GAME-FILES.md#import-a-russian-installation).
+
 See the [Android build guide](docs/ANDROID-BUILD.md) if you want to build from source.
 
 ## Modern Touch controls

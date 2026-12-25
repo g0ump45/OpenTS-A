@@ -45,7 +45,9 @@
 #include "wwfont.h"
 
 #include "_convert.h"
+#include "android_objectives.h"
 #include "convert.h"
+#include "cyrillic_font_surface.h"
 
 #include "dbgprint.h"
 #include "utf8.h"
@@ -78,13 +80,14 @@
  * HISTORY:                                                                                    *
  *   05/26/1997 JLB : Created.                                                                 *
  *=============================================================================================*/
-WWFontClass::WWFontClass(void const * fontdata, bool isoutlined, int shadow) :
+WWFontClass::WWFontClass(void const * fontdata, bool isoutlined, int shadow, std::size_t font_size) :
 	IsOutlinedData(isoutlined),
 	Shadow(shadow),
 	FontXSpacing(0),
 	FontYSpacing(0),
 	FontData((FontType *)fontdata),
-	IsWindows1252(false)
+	IsWindows1252(false),
+	IsWindows1251(false)
 {
 	Set_XSpacing(0);
 	Set_YSpacing(0);
@@ -92,7 +95,10 @@ WWFontClass::WWFontClass(void const * fontdata, bool isoutlined, int shadow) :
 	// A font with the full table is laid out as Windows-1252; the 12-point metal font stops
 	// at 219 glyphs and follows code page 437.
 	IsWindows1252 = Glyph_Count() >= 0xFF;
-	DebugString("WWFontClass: %d glyphs, %dx%d cell, %s order\n", Glyph_Count(), Raw_Width(), Raw_Height(), IsWindows1252 ? "Windows-1252" : "code page 437");
+	IsWindows1251 = Android_Russian_Game() && font_size
+		&& CyrillicFont::Looks_Like_CP1251({static_cast<unsigned char const *>(fontdata), font_size});
+	DebugString("WWFontClass: %d glyphs, %dx%d cell, %s order\n", Glyph_Count(), Raw_Width(), Raw_Height(),
+		IsWindows1251 ? "Windows-1251" : (IsWindows1252 ? "Windows-1252" : "code page 437"));
 }
 
 
@@ -115,6 +121,10 @@ WWFontClass::WWFontClass(void const * fontdata, bool isoutlined, int shadow) :
 int WWFontClass::Char_Pixel_Width(char32_t code) const
 {
 	if (code < ' ') return(0); /// ' ' is the first printable character
+	if (auto * glyph = Fallback_Glyph(code)) {
+		int height = std::max(Raw_Height() - 1, 1);
+		return(CyrillicFont::Scaled_Width(*glyph, height) + std::max(FontXSpacing, 1));
+	}
 	int raw = (*(((unsigned char *)FontData) + FontData->WidthBlockOffset + Glyph_Index(code)));
 	raw += FontXSpacing;
 	return(raw);
@@ -264,7 +274,9 @@ unsigned char WWFontClass::Glyph_Index(char32_t code) const
 	}
 
 	int index;
-	if (IsWindows1252) {
+	if (IsWindows1251) {
+		index = UTF8::Windows_1251_Index(code);
+	} else if (IsWindows1252) {
 		index = UTF8::Windows_1252_Glyph(code);
 	} else if (code == 0x0153) {
 		index = 0xCE;
@@ -280,6 +292,13 @@ unsigned char WWFontClass::Glyph_Index(char32_t code) const
 		return('?');
 	}
 	return((unsigned char)index);
+}
+
+
+CyrillicFont::Glyph const * WWFontClass::Fallback_Glyph(char32_t code) const
+{
+	if (!Android_Russian_Game() || (IsWindows1251 && Glyph_Index(code) != '?')) return(nullptr);
+	return(CyrillicFont::Find(code));
 }
 
 
@@ -503,6 +522,18 @@ Point2D WWFontClass::Print(char const * string, Surface & surface, Rect const & 
 			if (code == '\n') {
 				xpos = cliprect.X;
 				ypos += Raw_Height() + ((yspacing > 0) ? yspacing : 0);
+				continue;
+			}
+			if (auto * glyph = Fallback_Glyph(code)) {
+				int height = std::max(Raw_Height() - 1, 1);
+				int advance = CyrillicFont::Scaled_Width(*glyph, height) + std::max(FontXSpacing, 1);
+				Rect background = Intersect(Rect(xpos, ypos, advance, Raw_Height()), cliprect);
+				if (remap[0] && background.Is_Valid()) {
+					surface.Fill_Rect(background, convertref.Convert_Pixel(remap[0]));
+				}
+				int color = remap[1] == remap[0] ? remap[4] : remap[1];
+				CyrillicFont::Draw_To_Surface(*glyph, surface, cliprect, Point2D(xpos, ypos), height, convertref.Convert_Pixel(color));
+				xpos += advance;
 				continue;
 			}
 			unsigned char c = Glyph_Index(code);

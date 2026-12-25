@@ -54,8 +54,10 @@
 #include "_palette.h"
 #include "_surface.h"
 #include "_timer.h"
+#include "android_objectives.h"
 #include "conquer.h"
 #include "convert.h"
+#include "cyrillic_font_surface.h"
 #include "data.h"
 #include "dbgprint.h"
 #include "draw.h"
@@ -1319,6 +1321,11 @@ int ScoreFontClass::Char_Width(char32_t code)
 		return(8);
 	}
 
+	if (auto * glyph = Android_Russian_Game() ? CyrillicFont::Find(code) : nullptr) {
+		auto reference = ShapePtr->Get_Rect(Glyph_Frame(U'A') + 2);
+		int height = reference.Is_Valid() ? reference.Height : Height;
+		return(CyrillicFont::Scaled_Width(*glyph, height));
+	}
 	int frame = Glyph_Frame(code);
 	return(ShapePtr->Get_Rect(frame + 2).Width);
 }
@@ -1334,14 +1341,21 @@ int ScoreFontClass::Char_Width(char32_t code)
 void ScoreFontClass::Print_Char(Surface *surf, char32_t code, int x, int y, int v, bool play_sound)
 {
 	if (code != 32) {
-		int frame = Glyph_Frame(code);
-
 		if (play_sound == true && v == 0) {
 			void *snd = text_sounds[rand() % 3].mSound;
 			if (snd != NULL) {
 				AudioEngine.Play_Sample(snd, AUDIO_GROUP_SFX, 128.0f / 255.0f, 255);
 			}
 		}
+		if (auto * glyph = Android_Russian_Game() ? CyrillicFont::Find(code) : nullptr) {
+			auto reference = ShapePtr->Get_Rect(Glyph_Frame(U'A') + 2);
+			int height = reference.Is_Valid() ? reference.Height : Height;
+			int top = reference.Is_Valid() ? reference.Y : 0;
+			CyrillicFont::Draw_To_Surface(*glyph, *surf, surf->Get_Rect(),
+				Point2D(x, y + top), height, Drawer->Convert_Pixel(68));
+			return;
+		}
+		int frame = Glyph_Frame(code);
 		Draw_Shape(*surf, *Drawer, ShapePtr, frame + v, Point2D(x - ShapePtr->Get_Rect(frame + 2).X, y), surf->Get_Rect(), SHAPE_WIN_REL);
 	}
 }
@@ -1357,11 +1371,7 @@ void ScoreFontClass::Print_String(Surface *surf, const char * string, int x, int
 {
 	while (*string != '\0') {
 		char32_t code = UTF8::Decode(string);
-		if (code != 32) {
-			int frame = Glyph_Frame(code);
-
-			Draw_Shape(*surf, *Drawer, ShapePtr, frame + brightness_frame, Point2D(x - ShapePtr->Get_Rect(frame + 2).X, y), surf->Get_Rect(), SHAPE_WIN_REL);
-		}
+		Print_Char(surf, code, x, y, brightness_frame, false);
 		x += Char_Width(code) + 1;
 	}
 }

@@ -48,6 +48,7 @@
 #ifdef __ANDROID__
 #include "android_video.h"
 #include "android_controls.h"
+#include "android_options.h"
 #include "android_shortcuts.h"
 #include "textbtn.h"
 #include "globals.h"
@@ -625,7 +626,7 @@ void Update_Visible_Surface(Surface *surface, Rect *rect)
 			bottom ? -1 : 1);
 		if (show) for (int id = layout.expanded ? 1 : Groups; id <= Base; ++id) {
 			std::string label = id == Groups ? (layout.expanded ? "[-]" : "[+]") :
-				id == Base ? "Base" : std::to_string(id);
+				id == Base ? Android_Menu_String("Base") : std::to_string(id);
 			TextButtonClass button(0, label.c_str(), TPF_BUTTON, layout.left(id), layout.top(id), Size, Size, false, false);
 			button.Draw_Me(true);
 		}

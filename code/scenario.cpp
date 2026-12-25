@@ -2195,8 +2195,12 @@ ScenarioState Read_Scenario_INI(CCINIClass const & ini, bool is_mapgen)
 		if (cfile.Is_Available() == true) {
 			mini.Load(cfile, false);
 
-			if (mini.Is_Present(Scen->ScenarioName, "Name")) {
-				mini.Get_String(Scen->ScenarioName, "Name", "", Scen->Description, sizeof(Scen->Description));
+			char const * mission = Scen->ScenarioName;
+#ifdef __ANDROID__
+			mission = Android_Mission_Text_Section(mini, mission);
+#endif
+			if (mini.Is_Present(mission, "Name")) {
+				mini.Get_String(mission, "Name", "", Scen->Description, sizeof(Scen->Description));
 			}
 
 #ifdef __ANDROID__
@@ -2205,8 +2209,8 @@ ScenarioState Read_Scenario_INI(CCINIClass const & ini, bool is_mapgen)
 #else
             bool const keep_map_briefing = false;
 #endif
-			if (!keep_map_briefing && mini.Is_Present(Scen->ScenarioName, "Briefing")) {
-				mini.Get_String(Scen->ScenarioName, "Briefing", "", buffer, sizeof(buffer));
+			if (!keep_map_briefing && mini.Is_Present(mission, "Briefing")) {
+				mini.Get_String(mission, "Briefing", "", buffer, sizeof(buffer));
 
 				if (strlen(buffer) > 0) {
 					mini.Get_TextBlock(buffer, Scen->BriefingText, sizeof(Scen->BriefingText));

@@ -224,8 +224,9 @@ class INIClass {
 
 	protected:
 		int Load(Straw & file, bool keepcomments, char const * source);
+		static bool Legacy_Is_Windows_1251(void);
 
-		// Lines read as Windows-1252 because they were not valid UTF-8.
+		// Lines read in the selected legacy code page because they were not valid UTF-8.
 		unsigned Transcoded = 0;
 
 		// The outcome of reading a numeric value: the entry is absent, it is present but does
