@@ -297,8 +297,13 @@ unsigned char WWFontClass::Glyph_Index(char32_t code) const
 
 CyrillicFont::Glyph const * WWFontClass::Fallback_Glyph(char32_t code) const
 {
-	if (!Android_Russian_Game() || (IsWindows1251 && Glyph_Index(code) != '?')) return(nullptr);
-	return(CyrillicFont::Find(code));
+	if (!Android_Russian_Game()) return(nullptr);
+	CyrillicFont::Glyph const * glyph = CyrillicFont::Find(code);
+	if (glyph == nullptr) return(nullptr);
+	// Cyrillic font detection checks the consecutive А–я slots. Some localized
+	// fonts keep punctuation in the separate slots for Ё, ё and №.
+	if (code >= 0x0410 && code <= 0x044f && IsWindows1251 && Glyph_Index(code) != '?') return(nullptr);
+	return(glyph);
 }
 
 
