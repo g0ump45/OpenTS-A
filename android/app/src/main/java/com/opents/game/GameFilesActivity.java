@@ -15,14 +15,17 @@ import java.util.zip.*;
 
 public class GameFilesActivity extends Activity {
     private static final int FOLDER = 1, ZIP = 2;
-    private TextView status;
+    private TextView status, heading;
+    private Button browser;
     private Button folderButton, zipButton, downloadButton, doneButton, languageButton;
     private String gameLanguage = "en";
     private volatile boolean cancelDownload;
-    private boolean downloading;
+    private boolean downloading, moviesOnly;
     private long lastProgress;
     private boolean busy, imported;
     private File destination;
+
+    private String tr(String value) { return LauncherText.get(gameLanguage, value); }
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -32,8 +35,8 @@ public class GameFilesActivity extends Activity {
         layout.setOrientation(LinearLayout.VERTICAL);
         layout.setPadding(dp(16), dp(12), dp(16), dp(12));
         layout.setBackgroundColor(0xff101a12);
-        TextView heading = new TextView(this);
-        heading.setText("Install game files");
+        heading = new TextView(this);
+        heading.setText(tr("Install game files"));
         heading.setTextColor(0xffa8e89a); heading.setTextSize(22);
         heading.setPadding(0, 0, 0, dp(8));
         layout.addView(heading);
@@ -47,14 +50,14 @@ public class GameFilesActivity extends Activity {
         status = new TextView(this);
         status.setTextColor(0xffa8e89a); status.setTextSize(16);
         status.setPadding(0, 0, landscape ? dp(20) : 0, dp(12));
-        status.setText("Choose your game language, then download the freeware files or import an installation folder or ZIP.\n\nPhone settings and saves are kept. Use Wi-Fi for downloads and keep this screen open.");
+        status.setText(tr("Choose your game language, then download the freeware files or import an installation folder or ZIP.\n\nPhone settings and saves are kept. Use Wi-Fi for downloads and keep this screen open."));
         content.addView(status, landscape ? new LinearLayout.LayoutParams(0, -2, 1)
             : new LinearLayout.LayoutParams(-1, -2));
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.VERTICAL);
         content.addView(actions, landscape ? new LinearLayout.LayoutParams(0, -2, 1)
             : new LinearLayout.LayoutParams(-1, -2));
-        gameLanguage = getPreferences(MODE_PRIVATE).getString("game-language", "en");
+        gameLanguage = getPreferences(MODE_PRIVATE).getString("game-language", LauncherText.language(this));
         if (!Arrays.asList(GameLanguage.CODES).contains(gameLanguage)) gameLanguage = "en";
         languageButton = button(actions, "Game language: " + GameLanguage.label(gameLanguage), () -> chooseLanguage());
         downloadButton = button(actions, "Download freeware game files", () -> confirmDownload());
@@ -66,8 +69,22 @@ public class GameFilesActivity extends Activity {
         zipButton = button(imports, "Choose ZIP", () -> choose(ZIP));
         zipButton.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
         doneButton = button(actions, "Back", () -> { if (downloading) cancelDownload = true; else leave(); });
+        browser = button(actions, "Descargar RAR en el navegador", () -> {
+            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(SpanishManifest.PAGE))); }
+            catch (android.content.ActivityNotFoundException e) { status.setText("Abre este enlace en un navegador: " + SpanishManifest.PAGE); }
+        });
+        refreshLabels();
+        moviesOnly = getIntent().getBooleanExtra("movies_only", false);
+        if (moviesOnly) {
+            gameLanguage = "en";
+            refreshLabels();
+            heading.setText("Download missing movies");
+            languageButton.setVisibility(android.view.View.GONE);
+            imports.setVisibility(android.view.View.GONE);
+            refreshMovies();
+        }
         setContentView(layout);
-        if (destination == null) { status.setText("Phone game storage is unavailable."); downloadButton.setEnabled(false); folderButton.setEnabled(false); zipButton.setEnabled(false); }
+        if (destination == null) { status.setText(tr("Phone game storage is unavailable.")); downloadButton.setEnabled(false); folderButton.setEnabled(false); zipButton.setEnabled(false); }
     }
 
     private int dp(int value) {
@@ -80,16 +97,30 @@ public class GameFilesActivity extends Activity {
         return button;
     }
 
+    private boolean english() { return "en".equals(gameLanguage); }
+
+    private void refreshLabels() {
+        boolean spanish = "es".equals(gameLanguage);
+        browser.setVisibility(spanish ? android.view.View.VISIBLE : android.view.View.GONE);
+        heading.setText(tr("Install game files"));
+        languageButton.setText(tr("Game language: ") + GameLanguage.label(gameLanguage));
+        downloadButton.setText(tr("Download freeware game files"));
+        folderButton.setText(tr("Choose folder"));
+        zipButton.setText(tr(spanish ? "Choose ZIP/RAR" : "Choose ZIP"));
+        doneButton.setText(tr(imported ? "Close game" : "Back"));
+        if (!english()) status.setText(tr("Summary") + "\n\n" + tr("Start"));
+    }
+
     private void chooseLanguage() {
         if (busy) return;
-        new AlertDialog.Builder(this).setTitle("Choose game language")
+        new AlertDialog.Builder(this).setTitle(tr("Choose game language"))
             .setSingleChoiceItems(GameLanguage.LABELS, Arrays.asList(GameLanguage.CODES).indexOf(gameLanguage), (dialog, which) -> {
                 gameLanguage = GameLanguage.CODES[which];
                 getPreferences(MODE_PRIVATE).edit().putString("game-language", gameLanguage).apply();
-                languageButton.setText("Game language: " + GameLanguage.label(gameLanguage));
-                status.setText(GameLanguage.summary(gameLanguage) + "\n\nOnly the selected language and shared game files are downloaded. Folder and ZIP imports keep the language files supplied in your installation.");
+                refreshLabels();
+                if (english()) status.setText(GameLanguage.summary(gameLanguage) + "\n\nOnly the selected language and shared game files are downloaded. Folder and ZIP imports keep the language files supplied in your installation.");
                 dialog.dismiss();
-            }).setNegativeButton("Cancel", null).show();
+            }).setNegativeButton(tr("Cancel"), null).show();
     }
 
     private void choose(int mode) {
@@ -103,69 +134,119 @@ public class GameFilesActivity extends Activity {
         super.onActivityResult(request, result, data);
         if (result != RESULT_OK || data == null || data.getData() == null || busy) return;
         busy = true;
-        languageButton.setEnabled(false);
+        browser.setEnabled(false); languageButton.setEnabled(false);
         downloadButton.setEnabled(false); folderButton.setEnabled(false); zipButton.setEnabled(false); doneButton.setEnabled(false);
         Uri uri = data.getData();
-        status.setText("Finding game files...");
+        status.setText(tr("Finding game files..."));
         new Thread(() -> {
             String message;
             try {
                 destination.mkdirs();
+                if (request == ZIP && "es".equals(gameLanguage)) {
+                    try (InputStream input = getContentResolver().openInputStream(uri)) {
+                        if (input != null && input.read() == 'R' && input.read() == 'a' && input.read() == 'r' && input.read() == '!') {
+                            runOnUiThread(() -> {
+                                busy = false;
+                                doneButton.setEnabled(true);
+                                downloadFiles(false, uri);
+                            });
+                            return;
+                        }
+                    }
+                }
                 int count = request == FOLDER ? importFolder(uri) : importZip(uri);
                 GameLanguage.recordImported(destination, gameLanguage);
                 new File(destination, FreewareSetup.PENDING).delete();
                 imported = true;
-                message = "Imported " + count + " game files.\n\nLocation: " + destination + "\n\nClose and reopen OpenTS to load the imported files.";
+                message = !english() ? tr("Imported ") + count + "\n\n" + tr("Reopen") : "Imported " + count + " game files.\n\nLocation: " + destination + "\n\nClose and reopen OpenTS to load the imported files.";
             } catch (Exception e) {
-                message = "Import stopped: " + e.getMessage() + "\n\nAny completed files were kept. Existing files are replaced only after each copy finishes. Choose the source again to retry.";
+                message = !english() ? tr("Import stopped: ") + tr(e.getMessage()) + "\n\n" + tr("Retry import") : "Import stopped: " + e.getMessage() + "\n\nAny completed files were kept. Existing files are replaced only after each copy finishes. Choose the source again to retry.";
             }
             String finalMessage = message;
             runOnUiThread(() -> {
                 busy = false; status.setText(finalMessage);
-                languageButton.setEnabled(true);
+                browser.setEnabled(true); languageButton.setEnabled(true);
                 downloadButton.setEnabled(true); folderButton.setEnabled(true); zipButton.setEnabled(true); doneButton.setEnabled(true);
-                doneButton.setText(imported ? "Close game" : "Back");
+                doneButton.setText(tr(imported ? "Close game" : "Back"));
             });
         }, "OpenTS-import").start();
     }
 
-    private void confirmDownload() {
-        if (busy || destination == null) return;
-        new AlertDialog.Builder(this).setTitle("Install " + GameLanguage.label(gameLanguage) + "?")
-            .setMessage(GameLanguage.summary(gameLanguage) + "\n\nShared files come from C&C Communications Center and Tore. Spanish uses nacho-arg's translation; German and French use verified game-data downloads. Use Wi-Fi and keep this screen open. Interrupted downloads can be resumed.")
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Download", (dialog, which) -> downloadFiles()).show();
+    private void refreshMovies() {
+        downloadButton.setText(tr("Download missing movies"));
+        downloadButton.setEnabled(FreewareSetup.missingMovies(destination));
+        status.setText(tr("Download missing English cutscenes only (up to 1.09 GB). Keep this screen open. Your existing movies, saved games and settings will be kept."));
     }
 
-    private void downloadFiles() {
+    private void confirmDownload() {
+        if (busy || destination == null) return;
+        if (moviesOnly) { downloadFiles(false); return; }
+        boolean english = "en".equals(gameLanguage);
+        AlertDialog.Builder prompt = new AlertDialog.Builder(this).setTitle(!english() ? tr("Install?") : "Install " + GameLanguage.label(gameLanguage) + "?")
+            .setMessage(!english ? tr("Summary") + "\n\n" + tr("Source") : GameLanguage.summary(gameLanguage) + "\n\nShared files come from C&C Communications Center and Tore. Spanish uses nacho-Arg's translation. German and French use verified game-data downloads. Use Wi-Fi and keep this screen open."
+                + (english ? "\n\nWithout movies, download about 147 MB now. Add missing cutscenes later under Game Controls → Check for updates." : ""))
+            .setNegativeButton(tr("Cancel"), null)
+            .setPositiveButton(english ? "Full game" : tr("Download"), (dialog, which) -> downloadFiles(false));
+        if (english) prompt.setNeutralButton("Without movies", (dialog, which) -> downloadFiles(true));
+        prompt.show();
+    }
+
+    private void downloadFiles(boolean deferMovies) { downloadFiles(deferMovies, null); }
+
+    private void downloadFiles(boolean deferMovies, Uri rar) {
+        if (busy || destination == null) return;
         busy = true; downloading = true; cancelDownload = false; lastProgress = 0;
-        languageButton.setEnabled(false);
+        browser.setEnabled(false); languageButton.setEnabled(false);
         downloadButton.setEnabled(false); folderButton.setEnabled(false); zipButton.setEnabled(false);
-        doneButton.setText("Cancel download");
-        status.setText("Preparing game-file download...");
+        doneButton.setText(tr("Cancel download"));
+        status.setText(tr("Preparing game-file download..."));
         new Thread(() -> {
             String message;
             try {
-                int count = FreewareSetup.install(destination, gameLanguage, text -> {
+                FreewareExtractor.Progress report = text -> {
                     if (cancelDownload) throw new java.io.InterruptedIOException("Download cancelled.");
                     long now = android.os.SystemClock.elapsedRealtime();
                     if (now - lastProgress >= 500) { progress(text); lastProgress = now; }
-                });
+                };
+                if (rar != null) try (InputStream input = getContentResolver().openInputStream(rar)) {
+                    if (input == null) throw new IOException("No se pudo abrir el RAR.");
+                    LanguageArchive.importRar(destination, input, report);
+                }
+                int count = moviesOnly ? FreewareSetup.addMovies(destination, report)
+                    : FreewareSetup.install(destination, gameLanguage, report, deferMovies);
                 imported = true;
-                message = "Installed " + count + " game files.\n\nTap Close game, then reopen OpenTS-A to play.";
+                message = !english() ? tr("Installed ") + count + "\n\n" + tr("Reopen") : "Installed " + count + " game files.\n\nTap Close game, then reopen OpenTS-A to play.";
+                if (FreewareSetup.missingMovies(destination))
+                    message += "\n\nAdd remaining movies later under Options → Game Controls → Check for updates.";
+            } catch (FreewareSetup.MovieFailure failure) {
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    finishDownload(failure.getMessage());
+                    new AlertDialog.Builder(this).setTitle(tr("Movie download stopped"))
+                        .setMessage(failure.getMessage() + "\n\nKeep completed movies and finish setup without the rest? You can resume later under Game Controls → Check for updates.")
+                        .setPositiveButton(tr("Finish setup"), (d,w) -> downloadFiles(true))
+                        .setNeutralButton("Retry", (d,w) -> downloadFiles(false))
+                        .setNegativeButton(tr("Cancel"), null).show();
+                });
+                return;
             } catch (Exception e) {
-                message = "Setup stopped: " + e.getMessage() + "\n\nTap Download freeware game files to retry. Completed packages and partial downloads are kept.";
+                message = (moviesOnly ? "Movie download stopped. Tap Download missing movies to resume.\n" : tr("Setup stopped: ")) + tr(e.getMessage()) + "\n\n" + tr("Completed packages and partial downloads are kept.");
             } catch (OutOfMemoryError e) {
-                message = "Not enough memory to unpack game files. Close other apps and retry.";
+                message = tr("Not enough memory to unpack game files. Close other apps and retry.");
             }
             String finalMessage = message;
-            runOnUiThread(() -> {
-                busy = false; downloading = false; status.setText(finalMessage);
-                languageButton.setEnabled(true);
-                downloadButton.setEnabled(true); folderButton.setEnabled(true); zipButton.setEnabled(true);
-                doneButton.setText(imported ? "Close game" : "Back");
-            });
+            runOnUiThread(() -> finishDownload(finalMessage));
         }, "OpenTS-freeware-setup").start();
+    }
+
+    private void finishDownload(String message) {
+        if (isFinishing() || isDestroyed()) return;
+        busy = false; downloading = false;
+        browser.setEnabled(true); languageButton.setEnabled(true); downloadButton.setEnabled(true);
+        folderButton.setEnabled(true); zipButton.setEnabled(true);
+        if (moviesOnly) refreshMovies();
+        status.setText(message);
+        doneButton.setText(tr(imported ? "Close game" : "Back"));
     }
 
     @Override protected void onDestroy() {
@@ -173,7 +254,7 @@ public class GameFilesActivity extends Activity {
         super.onDestroy();
     }
 
-    private void progress(String text) { runOnUiThread(() -> status.setText(text)); }
+    private void progress(String text) { runOnUiThread(() -> status.setText(tr(text))); }
 
     private void scan(Uri tree, String id, String prefix, Map<String,Uri> files, Set<String> visited, int depth) throws IOException {
         if (depth > 12 || visited.size() > 10000) throw new IOException("Folder is too large. Select the game's own installation folder.");

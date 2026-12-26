@@ -12,6 +12,7 @@
  ******************************************************************************/
 
 #include "always.h"
+#include "android_lan_game.h"
 
 #include "objtype.h"
 
@@ -324,10 +325,16 @@ BuildingClass * ObjectTypeClass::Who_Can_Build_Me(bool intheory, bool needsnopow
 	BuildingClass * freebuilding = NULL;
 	BuildingClass * anybuilding = NULL;
 	int ownable = Get_Ownable();
+#ifdef __ANDROID__
+	auto const primary = Android_LAN_Production_Primary(house, RTTI);
+#endif
 
 	for (int index = 0; index < Buildings.Count(); index++) {
 		BuildingClass * building = Buildings[index];
 		assert(building != NULL);
+#ifdef __ANDROID__
+		if (!Android_LAN_Production_Builder_Allowed(*building, primary)) continue;
+#endif
 
 		if (!building->IsInLimbo &&
 			building->House == house &&

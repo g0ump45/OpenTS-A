@@ -19,10 +19,10 @@ final class GameLanguage {
         throw new IOException("Unsupported game language.");
     }
     static String summary(String code) {
-        if ("de".equals(code)) return "German menus, voices and movies; unit names from the source client remain English. About 2.05 GB to download; allow 4.5 GB free. Only shared files and German data are downloaded.";
+        if ("de".equals(code)) return "German menus, voices and movies; some original names may remain in English. About 2.05 GB to download; allow 4.5 GB free. Only shared files and German data are downloaded.";
         if ("fr".equals(code)) return "French text, voices and movies. About 1.68 GB to download; allow 3.5 GB free. Only French game data is downloaded.";
         return "es".equals(code)
-            ? "Spanish game text, voices and movies from nacho-arg's community translation. Firestorm movies use Spanish subtitles; some expansion content may remain English. Android touch-settings menus remain English. About 1.69 GB to download; allow 4 GB free."
+            ? "Spanish game text, voices and movies from nacho-arg's community translation. Firestorm movies use Spanish subtitles; some expansion content may remain English. About 1.69 GB to download; allow 4 GB free."
             : "English game text, voices and movies. About 1.24 GB to download; allow 2.5 GB free.";
     }
 
@@ -39,6 +39,11 @@ final class GameLanguage {
         for (File file : files)
             if (file.isFile() && file.getName().equals(GameFilePolicy.destinationName(file.getName()))) current.add(file.getName());
         File managed = new File(destination, ".opents-language-managed");
+        if ("en".equals(language) && managedEnglish(destination)) {
+            for (FreewarePackage pack : FreewareManifest.PACKAGES)
+                if (FreewareSetup.movie(pack) && new File(destination, pack.entries[0].name).isFile())
+                    current.add(pack.entries[0].name);
+        }
         if (managed.isFile()) {
             for (String name : Files.readAllLines(managed.toPath(), StandardCharsets.UTF_8)) {
                 if (!name.equals(GameFilePolicy.destinationName(name)) || current.contains(name)) continue;
@@ -50,7 +55,14 @@ final class GameLanguage {
         recordImported(destination, language);
     }
 
-    private static void write(File destination, String name, String value) throws IOException {
+    static boolean managedEnglish(File dir) {
+        if (dir == null || !new File(dir, ".opents-language-managed").isFile()) return false;
+        try (BufferedReader in = new BufferedReader(new FileReader(new File(dir, ".opents-game-language")))) {
+            return "en".equals(in.readLine());
+        } catch (IOException e) { return false; }
+    }
+
+    static void write(File destination, String name, String value) throws IOException {
         File temporary = new File(destination, name + ".part");
         Files.write(temporary.toPath(), value.getBytes(StandardCharsets.UTF_8));
         try {

@@ -262,8 +262,7 @@ TeamClass * TeamTypeClass::Create_One_Of(HouseClass * house) const
 		return(NULL);
 	}
 	if (ScenarioInit || MaxAllowed < 0 ||
-		((Session.Type == GAME_NORMAL && Number < MaxAllowed) ||
-		 (Session.Type != GAME_NORMAL && house->Owned_Team_Count(this) < MaxAllowed))) {
+		(Session.Uses_Campaign_Rules() ? Number : house->Owned_Team_Count(this)) < MaxAllowed) {
 
 		DebugString("Creating a new team named '%s'.\n", (char const *)GivenName);
 		return(new TeamClass(this, house));

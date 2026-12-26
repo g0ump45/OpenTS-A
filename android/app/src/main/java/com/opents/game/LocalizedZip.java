@@ -18,7 +18,7 @@ final class LocalizedZip {
         FreewareDownloader.download(pack, source, progress);
         try {
             FreewareExtractor.verify(source, pack, progress);
-            extract(source, stage, pack.entries, progress);
+            extract(source, stage, pack.entries, "de".equals(language), progress);
         } catch (IOException error) {
             if (source.length() == pack.bytes && error.getMessage() != null
                 && error.getMessage().startsWith("Source package changed")) source.delete();
@@ -29,7 +29,7 @@ final class LocalizedZip {
     }
 
     static void extract(File source, File stage, FreewarePackage.Entry[] entries,
-                        FreewareExtractor.Progress progress) throws IOException {
+                        boolean keepBaseMenu, FreewareExtractor.Progress progress) throws IOException {
         Map<String, FreewarePackage.Entry> expected = new HashMap<>();
         for (FreewarePackage.Entry entry : entries) {
             if (!entry.name.equals(GameFilePolicy.destinationName(entry.name)) || entry.bytes <= 0
@@ -62,7 +62,11 @@ final class LocalizedZip {
                     }
                     if (copied != entry.bytes || crc.getValue() != entry.crc)
                         throw new IOException("Language file failed verification: " + entry.name);
-                    Files.move(temp.toPath(), new File(stage, entry.name).toPath(), StandardCopyOption.REPLACE_EXISTING);
+                    // German text is loaded separately. Keep the shared graphical menu
+                    // rather than replacing it with the smaller German menu archive.
+                    if (!keepBaseMenu || !"GMENU.MIX".equals(entry.name)) {
+                        Files.move(temp.toPath(), new File(stage, entry.name).toPath(), StandardCopyOption.REPLACE_EXISTING);
+                    }
                 } finally { temp.delete(); }
             }
         }

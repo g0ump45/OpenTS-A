@@ -72,7 +72,9 @@
  *   SidebarClass::Zoom_Mode_Control -- Handles the zoom mode toggle operation.                *
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
+#include "german_display.h"
 #include "always.h"
+#include "android_lan_game.h"
 #include "dbgprint.h"
 
 #include "sidebar.h"
@@ -207,6 +209,17 @@ struct CameoSortType {
 	SidebarClass::StripClass::BuildType Entry;
 };
 
+static FactoryClass * Visible_Cameo_Factory(SidebarClass::StripClass::BuildType const & entry)
+{
+#ifdef __ANDROID__
+	if (Android_LAN_Co_Commanders() && PlayerPtr && entry.BuildableType != RTTI_SPECIAL) {
+		auto * factory = PlayerPtr->Fetch_Factory(entry.BuildableType);
+		auto const * item = Fetch_Techno_Type(entry.BuildableType, entry.BuildableID);
+		return factory && item && factory->Is_Currently_Producing(item) ? factory : nullptr;
+	}
+#endif
+	return entry.Factory;
+}
 
 static CameoOrderType Cameo_Order(SidebarClass::StripClass::BuildType const & entry)
 {
@@ -1757,12 +1770,20 @@ bool SidebarClass::StripClass::AI(KeyNumType & input, Point2D const & xy)
 	/*
 	**	Handle any building clock animation logic.
 	*/
-	if (IsBuilding) {
+	bool watchFactories = IsBuilding;
+#ifdef __ANDROID__
+	watchFactories = watchFactories || Android_LAN_Co_Commanders();
+#endif
+	if (watchFactories) {
 		for (int index = 0; index < BuildableCount; index++) {
-			FactoryClass * factory = Buildables[index].Factory;
+			FactoryClass * factory = Visible_Cameo_Factory(Buildables[index]);
 
 			if (factory && factory->Has_Changed()) {
 				redraw = true;
+#ifdef __ANDROID__
+				int const owner = Android_LAN_Production_Owner(factory);
+				if (owner >= 0 && owner != Session.Local_Network_Player_ID()) continue;
+#endif
 				if (factory->Has_Completed()) {
 
 					/*
@@ -1825,7 +1846,7 @@ char const * SidebarClass::StripClass::Help_Text(int id)
 	if (GameActive) {
 		if (i < BuildableCount) {
 			if (Buildables[i].BuildableType == RTTI_SPECIAL) {
-				return(SuperWeaponTypes[Buildables[i].BuildableID]->Full_Name());
+				return(German_Display(SuperWeaponTypes[Buildables[i].BuildableID]->Full_Name()));
 			}
 
 			TechnoTypeClass const * choice = Fetch_Techno_Type(Buildables[i].BuildableType, Buildables[i].BuildableID);
@@ -1836,7 +1857,7 @@ char const * SidebarClass::StripClass::Help_Text(int id)
 			if (Map.IsCameoText) {
 				sprintf(_buffer, Fetch_String(TXT_MONEY_FORMAT_1), choice->Cost_Of(PlayerPtr));
 			} else {
-				sprintf(_buffer, Fetch_String(TXT_MONEY_FORMAT_2), choice->Full_Name(), choice->Cost_Of(PlayerPtr));
+				sprintf(_buffer, Fetch_String(TXT_MONEY_FORMAT_2), German_Display(choice->Full_Name()), choice->Cost_Of(PlayerPtr));
 			}
 
 			return(_buffer);
@@ -1920,7 +1941,7 @@ void SidebarClass::StripClass::Draw_It(bool complete)
 					obj = Fetch_Techno_Type(Buildables[index].BuildableType, Buildables[index].BuildableID);
 					if (obj != NULL) {
 
-						name = obj->Full_Name();
+						name = German_Display(obj->Full_Name());
 
 						/*
 						**	If there is already a factory producing this kind of object, then all
@@ -1940,7 +1961,7 @@ void SidebarClass::StripClass::Draw_It(bool complete)
 						}
 
 						shapefile = (ShapeSet const *)obj->Get_Cameo_Data();
-						factory = Buildables[index].Factory;
+						factory = Visible_Cameo_Factory(Buildables[index]);
 						if (factory != NULL) {
 							production	= true;
 							completed	= factory->Has_Completed();
@@ -1966,7 +1987,7 @@ void SidebarClass::StripClass::Draw_It(bool complete)
 				} else {
 
 					spc = SuperWeaponType(Buildables[index].BuildableID);
-					name = SuperWeaponTypes[spc]->Full_Name();
+					name = German_Display(SuperWeaponTypes[spc]->Full_Name());
 					shapefile = Get_Special_Cameo(spc);
 
 					production = true;
@@ -2332,7 +2353,7 @@ int SidebarClass::StripClass::SelectClass::Action(unsigned flags, KeyNumType & k
 	int index = Strip->TopIndex + Index;
 	RTTIType otype = Strip->Buildables[index].BuildableType;
 	int oid = Strip->Buildables[index].BuildableID;
-	FactoryClass * factory = Strip->Buildables[index].Factory;
+	FactoryClass * factory = Visible_Cameo_Factory(Strip->Buildables[index]);
 
 	TechnoTypeClass const * choice = NULL;
 	SuperWeaponType spc = SUPER_NONE;
@@ -3046,4 +3067,33 @@ void SidebarClass::StripClass::Serialize(SaveStreamClass & stream)
 	 * DownButton, SelectButton -- cameo artwork and the strip's buttons, all set up again by
 	 * One_Time, Init_For_House and Init_IO.
 	 */
+}
+
+std::string SidebarClass::StripClass::Information_Text(int id)
+{
+    int i=id+TopIndex;
+    if(!GameActive||id<0||i<0||i>=BuildableCount)return {};
+    auto const& item=Buildables[i];
+    if(item.BuildableType==RTTI_SPECIAL)return std::string(German_Display(SuperWeaponTypes[item.BuildableID]->Full_Name()))+(std::string("\n")+German_Display("Special ability."));
+    auto* type=Fetch_Techno_Type(item.BuildableType,item.BuildableID);
+    if(!type||!PlayerPtr)return {};
+    std::string text=std::string(German_Display(type->Full_Name()))+"  $"+std::to_string(type->Cost_Of(PlayerPtr));
+    if(type->RTTI==RTTI_BUILDINGTYPE){
+        auto* b=static_cast<BuildingTypeClass const*>(type);
+        if(b->IsRefinery)text+=(std::string("\n")+German_Display("Processes harvested Tiberium into credits."));
+        else if(b->ToBuild==RTTI_BUILDINGTYPE||b->ToBuild==RTTI_BUILDING)text+=(std::string("\n")+German_Display("Construction yard: builds your base."));
+        else if(b->Power>0)text+=(std::string("\n")+German_Display("Supplies power to your base."));
+        else if(b->ToBuild==RTTI_INFANTRYTYPE||b->ToBuild==RTTI_INFANTRY)text+=(std::string("\n")+German_Display("Barracks: trains infantry."));
+        else if(b->Is_Factory())text+=(std::string("\n")+German_Display("Production structure: trains or builds units."));
+        else if(b->IsBaseDefense)text+=(std::string("\n")+German_Display("Defends your base against enemy attacks."));
+        else text+=(std::string("\n")+German_Display("Support structure for your base."));
+        if(b->Power)text+=(std::string("\n")+German_Display("Power: "))+std::to_string(b->Power);
+    }else text+=(std::string("\n")+German_Display("Unit: select it on the battlefield to give orders."));
+    return text;
+}
+std::string SidebarClass::Information_Text(int id)
+{
+    int slot=id-GADGET_CAMEO;
+    int column=slot>>8;
+    return slot>=0&&column<COLUMNS?Column[column].Information_Text(slot%256):std::string();
 }

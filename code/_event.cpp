@@ -58,6 +58,8 @@ unsigned char EventClass::EventLength[EventClass::LAST_EVENT] = {
 	size_of(EventClass, Data.General),               // REMOVEPLAYER
 	size_of(EventClass, Data.General),               // LATENCYFUDGE
 	size_of(EventClass, Data.NetworkReport),         // NETWORK_REPORT
+	size_of(EventClass, Data.Target),                // COMMANDER_SELECT
+	size_of(EventClass, Data.Target),                // COMMANDER_DESELECT
 };
 
 char const * EventClass::EventNames[EventClass::LAST_EVENT] = {
@@ -98,4 +100,6 @@ char const * EventClass::EventNames[EventClass::LAST_EVENT] = {
 	"REMOVEPLAYER",
 	"LATENCYFUDGE",
 	"NETWORK_REPORT",
+	"COMMANDER_SELECT",
+	"COMMANDER_DESELECT",
 };

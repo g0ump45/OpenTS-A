@@ -43,6 +43,7 @@ namespace MovieSkip
 			LocalScope & operator=(LocalScope const &) = delete;
 	};
 
+	void Begin_Match(void);
 	bool Idle(void);
 	void Receive(int player, GlobalPacketType const & packet);
 	void Draw_Overlay(Surface & surface, Rect const & area);

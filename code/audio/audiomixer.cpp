@@ -567,13 +567,21 @@ unsigned AudioMixerClass::StateClass::Fetch(VoiceClass & voice, unsigned need)
 		}
 	} else {
 		while (filled < need && !voice.Draining) {
-			AudioSampleClass const * clip = voice.Sequence->Clips[voice.Segment];
+			auto const * sequence = voice.Sequence;
+			auto const * clip = sequence && voice.Segment < sequence->Count && voice.Segment < AUDIO_MAX_SEQUENCE
+				? sequence->Clips[voice.Segment] : nullptr;
+			auto const * data = clip ? clip->Data() : nullptr;
+			if (!data || voice.Cursor >= clip->Frames || clip->Channels != channels) {
+				voice.Draining = true;
+				voice.DrainBlocks = DRAIN_BLOCKS;
+				break;
+			}
 			unsigned available = clip->Frames - voice.Cursor;
 			unsigned take = need - filled;
 			if (take > available) {
 				take = available;
 			}
-			int16_t const * source = clip->Data() + (size_t)voice.Cursor * channels;
+			int16_t const * source = data + (size_t)voice.Cursor * channels;
 			for (unsigned i = 0; i < take * channels; i++) {
 				scratch[(size_t)filled * channels + i] = (float)source[i] * (1.0f / 32768.0f);
 			}

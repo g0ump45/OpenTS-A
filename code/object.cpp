@@ -96,6 +96,7 @@
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 #include "always.h"
+#include "android_lan_game.h"
 
 #include "object.h"
 
@@ -189,6 +190,11 @@ ObjectClass::ObjectClass(void) :
 /// </summary>
 ObjectClass::~ObjectClass(void)
 {
+#ifdef __ANDROID__
+	Android_LAN_Forget_Selection(*this);
+#endif
+	// Some teardown paths destroy objects without going through Limbo().
+	if (Layer != LAYER_NONE) Map.Remove(this);
 	AmbientSounds.Detach(this);
 	ObjectsToDelete.Delete(this);
 	Objects.Delete(this);
@@ -1014,6 +1020,9 @@ void ObjectClass::Unselect(void)
 
 	if (IsSelected) {
 
+#ifdef __ANDROID__
+		Android_LAN_Request_Selection(*this, false);
+#endif
 		CurrentObject.Delete(this);
 
 		IsSelected = false;
@@ -1075,6 +1084,9 @@ bool ObjectClass::Select(void)
 		}
 	}
 
+#ifdef __ANDROID__
+	if (!Android_LAN_Request_Selection(*this, true)) return false;
+#endif
 	if (Is_Techno() && ((TechnoTypeClass *)Class_Of())->IsLeader) {
 		CurrentObject.Add_Head(this);
 	} else {
@@ -1113,7 +1125,7 @@ Rect ObjectClass::Get_Visual_Rect(void) const
 		shape_rect.Width,
 		shape_rect.Height);
 
-	if (TacticalRect.Is_Overlapping(visual_rect + TacticalRect.TopLeft)) {
+	if (TacticalRect.Is_Overlapping(visual_rect + TacticalRect.Top_Left())) {
 		return(visual_rect);
 	}
 

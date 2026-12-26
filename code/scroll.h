@@ -87,7 +87,6 @@ class ScrollClass: public TabClass
 		bool IsMouseDown;
 #ifdef __ANDROID__
             bool AndroidDragActive;
-            Point2D AndroidDragPoint;
 #endif
 
 	public:
@@ -107,6 +106,9 @@ class ScrollClass: public TabClass
 		ActionType What_Action(Cell const & cell, ObjectClass * object, bool check_fog);
 
 		void Message_Handler(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam);
+#ifdef __ANDROID__
+		void Android_Right_Mouse_Button(Point2D const & point, bool down, bool canceled = false);
+#endif
 
 	protected:
 		virtual void Mouse_Right_Press(Point2D const & point = Point2D()) override;

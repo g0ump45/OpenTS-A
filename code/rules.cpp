@@ -64,6 +64,7 @@
 #include "builtype.h"
 #include "bullettype.h"
 #include "ccfile.h"
+#include "language_rules_compat.h"
 #include "conquer.h"
 #include "convert.h"
 #include "dbgprint.h"
@@ -703,7 +704,7 @@ void RulesClass::Initialize(CCINIClass const & ini)
 	Addition(ini);
 
 	CCFileClass langfile(DeploymentConfig.LanguageRulesFile.c_str());
-	if (langfile.Is_Available() == true) {
+	if (Use_Language_Rules(langfile)) {
 		CCINIClass langini;
 		if (langini.Load(langfile, true) > 1) {
 			return;

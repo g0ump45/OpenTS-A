@@ -15,6 +15,10 @@
 
 #include "walk.h"
 
+#ifdef __ANDROID__
+#include "android_lan_game.h"
+#endif
+
 #include "_map.h"
 #include "_rules.h"
 #include "_tactica.h"
@@ -508,11 +512,28 @@ void WalkLocomotionClass::Movement_AI(bool first_pass)
 		int speed = LinkedTo->Current_Speed();
 		LinkedTo->IsToPathAroundBlockage = false;
 
-		DirType face = ::Direction(LinkedTo->Center_Coord(), HeadToCoord);
-		Do_Turn(face);
-
+		auto const center = LinkedTo->Center_Coord();
+		auto const from = LinkedTo->Get_Coord();
 		Cell old_cell = LinkedTo->Get_Cell();
-		Coord new_coord = Move_Coord(LinkedTo->Get_Coord(), face, speed);
+		Coord new_coord;
+#ifdef __ANDROID__
+		if (Android_LAN_Active()) {
+			// Keep the full heading for movement, as in the shipped ARM64 build.
+			// Only the displayed facing wraps to DirType's 16-bit representation.
+			constexpr double step = (360.0 / 65534.0) * 0.01745329251994329576923690768489f;
+			double const direction = std::atan2(double(center.Y) - double(HeadToCoord.Y),
+				double(HeadToCoord.X) - double(center.X));
+			int const heading = static_cast<int>((direction - 3.14159265358979323846 / 2.0) / -step);
+			Do_Turn(DirType(heading));
+			double const radians = (heading - 16383) * -step;
+			new_coord = Coord(from.X + std::cos(radians) * speed, from.Y - std::sin(radians) * speed, from.Z);
+		} else
+#endif
+		{
+			DirType const face = ::Direction(center, HeadToCoord);
+			Do_Turn(face);
+			new_coord = Move_Coord(from, face, speed);
+		}
 		Cell new_cell = new_coord.As_Cell();
 
 		if (old_cell != new_cell) {

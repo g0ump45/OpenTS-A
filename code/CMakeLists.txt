@@ -79,3 +79,8 @@ if(WIN32)
 else()
     target_link_libraries(OpenTS PRIVATE VQALib bgfx bx bimg miniaudio lzo EGL GLESv2 log android m)
 endif()
+
+# Keep simulation rounding identical across NDK, AArch64 Linux and RV64GC.
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+  target_compile_options(OpenTS PRIVATE -ffp-contract=off -fno-fast-math -fwrapv -fno-strict-aliasing)
+endif()

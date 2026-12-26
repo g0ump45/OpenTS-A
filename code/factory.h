@@ -84,6 +84,7 @@ class FactoryClass : public AbstractClass, private StageClass
 		int Build_Rate(void) const;
 
 		void Resume_Queue(void);
+		void Discard_Queue(void) { QueuedObjects.Clear(); }
 		bool Remove_From_Queue(const TechnoTypeClass *type);
 		int Total(const TechnoTypeClass *type);
 		bool Is_Queued(const TechnoTypeClass *type);

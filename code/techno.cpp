@@ -129,6 +129,7 @@
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 #include "always.h"
+#include "android_lan_game.h"
 
 #include "techno.h"
 
@@ -1233,6 +1234,10 @@ void TechnoClass::Per_Cell_Process(PCPType why)
 /// </summary>
 void TechnoClass::Draw_Post_Render(Point2D const & point, Rect const & cliprect) const
 {
+	int commanderColour = -1;
+#ifdef __ANDROID__
+	commanderColour = Android_LAN_Selection_Colour(*this);
+#endif
 	bool sensed_underground = false;
 	if (!IsSelected) {
 		CellClass * cell = Get_Cell_Ptr();
@@ -1243,7 +1248,7 @@ void TechnoClass::Draw_Post_Render(Point2D const & point, Rect const & cliprect)
 
 	bool allied = House->Shares_View_With(PlayerPtr) || (SpiedBy & (1<<(PlayerPtr->Class->House)));
 
-	if (IsSelected || sensed_underground) {
+	if (IsSelected || sensed_underground || commanderColour >= 0) {
 
 		UnitClass const * unit = (RTTI == RTTI_UNIT) ? dynamic_cast<UnitClass const *>(this) : NULL;
 		if (RTTI == RTTI_BUILDING || (unit != NULL && unit->Class->IsCoreDefender)) {
@@ -1259,7 +1264,7 @@ void TechnoClass::Draw_Post_Render(Point2D const & point, Rect const & cliprect)
 			Coord dim = TClass->Lepton_Dimensions();
 			int x = dim.X / 2;
 			int y = dim.Y / 2;
-			color = NormalDrawer->Convert_Pixel(color);
+			color = commanderColour >= 0 ? commanderColour : NormalDrawer->Convert_Pixel(color);
 			Coord center = Center_Coord();
 
 			if (RTTI != RTTI_INFANTRY) {
@@ -1283,6 +1288,12 @@ void TechnoClass::Draw_Post_Render(Point2D const & point, Rect const & cliprect)
 				Draw_Single_Selection_Bracket(center + Coord(x, -y, dim.Z), center + Coord(x, -y, 0), color);
 				Draw_Single_Selection_Bracket(center + Coord(x, -y, dim.Z), center + Coord(-x, -y, dim.Z), color);
 			}
+		} else if (commanderColour >= 0) {
+			bool const infantry = RTTI == RTTI_INFANTRY;
+			int const halfWidth = infantry ? 8 : 16;
+			int const height = infantry ? 19 : 24;
+			LogicalSurface->Draw_Rect(cliprect, Rect(point.X - halfWidth, point.Y - height + 5,
+				2 * halfWidth + 1, height), commanderColour);
 		}
 
 		Draw_Health_Bar(point, cliprect);
@@ -1373,7 +1384,11 @@ void TechnoClass::Draw_Health_Bar_Old(Point2D const &, Rect const &) const
 /// </summary>
 void TechnoClass::Draw_Pre_Render(Point2D const & point, Rect const & cliprect) const
 {
-	if (RTTI == RTTI_BUILDING && IsSelected && RTTI != RTTI_INFANTRY) {
+	int commanderColour = -1;
+#ifdef __ANDROID__
+	if (RTTI == RTTI_BUILDING) commanderColour = Android_LAN_Selection_Colour(*this);
+#endif
+	if (RTTI == RTTI_BUILDING && (IsSelected || commanderColour >= 0)) {
 		int color = WHITE;
 		if (LimpetType > 0) {
 			color = YELLOW;
@@ -1384,7 +1399,7 @@ void TechnoClass::Draw_Pre_Render(Point2D const & point, Rect const & cliprect) 
 		Coord dim = TClass->Lepton_Dimensions();
 		dim.X /= 2;
 		dim.Y /= 2;
-		color = NormalDrawer->Convert_Pixel(color);
+		color = commanderColour >= 0 ? commanderColour : NormalDrawer->Convert_Pixel(color);
 		Coord center = Center_Coord();
 		Draw_Double_Selection_Bracket(center + Coord(-dim.X, -dim.Y, 0), center + Coord(-dim.X, -dim.Y, dim.Z), color);
 		Draw_Double_Selection_Bracket(center + Coord(-dim.X, -dim.Y, 0), center + Coord(dim.X, -dim.Y, 0), color);
@@ -1545,15 +1560,19 @@ void TechnoClass::Draw_Health_Bar(Point2D const & xpoint, Rect const & cliprect)
 
 		Point2D offset;
 		int health_bar_count;
+		bool drawNativeSelection = IsSelected;
+#ifdef __ANDROID__
+		drawNativeSelection = drawNativeSelection && Android_LAN_Selection_Colour(*this) < 0;
+#endif
 
 		if (RTTI == RTTI_INFANTRY) {
-			if (IsSelected) {
+			if (drawNativeSelection) {
 				Draw_Shape(*LogicalSurface, *NormalDrawer, (ShapeSet const *)ObjectTypeClass::SelectShapes, powerup ? 6 : 2, xpoint, cliprect, ShapeFlags_Type(SHAPE_ALPHA|SHAPE_WIN_REL|SHAPE_CENTER));
 			}
 			offset = Point2D(-5, -24);
 			health_bar_count = 8;
 		} else {
-			if (IsSelected) {
+			if (drawNativeSelection) {
 				Draw_Shape(*LogicalSurface, *NormalDrawer, (ShapeSet const *)ObjectTypeClass::SelectShapes, (LimpetType != 0 ? 8 : 0) + (powerup ? 4 : 0) + 3, xpoint, cliprect, ShapeFlags_Type(SHAPE_ALPHA|SHAPE_WIN_REL|SHAPE_CENTER));
 			}
 			offset = Point2D(-15, -25);
@@ -3695,7 +3714,9 @@ void TechnoClass::Assign_Target(AbstractClass * target)
 		IsBurstResetPending = false;
 		BurstResetTimer = 0;
 
-		if (BurstIndex != 0) {
+		// Scenario teardown can detach an object after its rules type is gone.
+		auto const * object = old_target->As_ObjectClass();
+		if (BurstIndex != 0 && (object == nullptr || object->Class_Of() != nullptr)) {
 			int which = What_Weapon_Should_I_Use(old_target);
 			WeaponTypeClass const * weapon = Get_Class_Weapon_Data(which)->Weapon;
 			if (weapon != NULL && weapon->Burst > 1) {
@@ -4900,8 +4921,8 @@ bool TechnoClass::Captured(HouseClass * newowner)
 					Enter_Idle_Mode();
 				}
 			}
-			Radar_Untrack();
-			Radar_Track();
+			if (IsRadarTracked) Radar_Untrack();
+			Update_Radar_Position(true);
 		}
 
 		return(true);
@@ -7708,7 +7729,13 @@ void TechnoClass::Draw_Text_Overlay(Point2D const & point1, Point2D const & poin
 	/*
 	**	Display whether this unit is a leader unit or not.
 	*/
-	if (IsLeader) {
+	bool primary = IsLeader;
+#ifdef __ANDROID__
+	if (RTTI == RTTI_BUILDING && Android_LAN_Co_Commanders() && House == PlayerPtr) {
+		primary = Android_LAN_Is_Local_Production_Primary(static_cast<BuildingClass const &>(*this));
+	}
+#endif
+	if (primary) {
 		int pritext = TXT_PRIMARY;
 
 		if (RTTI == RTTI_BUILDING) {
@@ -8751,7 +8778,10 @@ bool TechnoClass::Is_Radar_Visible(DetectedType & detected) const
 
 		int height = HeightAGL;
 		bool ability_radar_invisible = Has_Ability(ABILITY_RADAR_INVISIBLE);
-		bool is_shrouded = Map.Is_Shrouded(Get_Coord()) && MainWindow;
+		bool is_shrouded = Map.Is_Shrouded(Get_Coord());
+#ifndef __ANDROID__
+		is_shrouded = is_shrouded && MainWindow;
+#endif
 		bool is_fogged = Scen->Special.IsFogOfWar && Map.Is_Fogged(Get_Coord());
 
 		if (!is_fogged && Cloak != CLOAKED && height >= -20 && !ability_radar_invisible && !is_shrouded) {
@@ -8999,12 +9029,11 @@ void TechnoClass::Update_Radar_Position(bool force_update)
 		IsDiscoveredByPlayer = !Map.Is_Shrouded(Center_Coord());
 	}
 
-#ifdef __ANDROID__
-	return;
-#endif
+	// A map can spawn objects before its radar is allocated, or rebuild it on load.
+	if (!Map.RadarSurface || !PlayerPtr || !House || !TClass || !Scen) return;
 
 	Point2D point;
-	if (RTTI != RTTI_BUILDING || force_update) {
+	if (RTTI != RTTI_BUILDING || force_update || !IsRadarTracked) {
 		point = Map.Coord_To_Radar_Pixel(PositionCoord, false);
 	} else {
 		point = RadarPos;
@@ -9014,7 +9043,7 @@ void TechnoClass::Update_Radar_Position(bool force_update)
 	bool visible = Is_Radar_Visible(detected);
 	Rect radar_rect = Map.RadarSurface->Get_Rect();
 
-	if (detected != DETECTED_NONE) {
+	if (!force_update && detected != DETECTED_NONE) {
 		if (visible && (!Is_Foot() || ((FootClass *)this)->CurrentTube < TUBE_FIRST)) {
 			if (Submit_Radar_Event(RADAREVENT_ENEMY_SENSED, Get_Coord().As_Cell())) {
 				if (detected == DETECTED_CLOAKED) {
@@ -9047,7 +9076,7 @@ void TechnoClass::Update_Radar_Position(bool force_update)
 		Radar_Track();
 	}
 
-	if (House == PlayerPtr && RadarFlashTimer > 0) {
+	if (House == PlayerPtr && RadarFlashTimer > 0 && Rule->FlashFrameTime > 0) {
 		if (((int)RadarFlashTimer) % Rule->FlashFrameTime == 0) {
 			Plot_On_Radar();
 		}

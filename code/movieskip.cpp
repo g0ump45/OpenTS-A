@@ -63,6 +63,8 @@ namespace MovieSkip
 
 		VoteState State;
 		unsigned int MoviesStarted = 0;
+		unsigned int CompletedMovie = 0, CompletedInstance = 0;
+		CDTimerClass<SystemTimerClass> CompletionReplyTimer;
 		int LocalScopeDepth = 0;
 		unsigned int LastIgnoredMovie = 0;
 		unsigned int LastIgnoredInstance = 0;
@@ -121,7 +123,7 @@ namespace MovieSkip
 		}
 
 
-		void Send_Status(void)
+		void Send_Status(bool acknowledge = false)
 		{
 			int const local = Local_Player();
 			GlobalPacketType packet;
@@ -134,7 +136,7 @@ namespace MovieSkip
 			packet.MovieSkip.Vote = local >= 0 && State.Votes[local] ? 1 : 0;
 
 			for (int index = 1; index < Session.Players.Count(); index++) {
-				Ipx.Send_Global_Message(&packet, sizeof(packet), 0, &Session.Players[index]->Address);
+				Ipx.Send_Global_Message(&packet, sizeof(packet), acknowledge, &Session.Players[index]->Address);
 			}
 			State.StatusTimer = STATUS_INTERVAL;
 		}
@@ -148,7 +150,7 @@ namespace MovieSkip
 			}
 			State.Votes[local] = true;
 			DebugString("Movie skip: this machine votes to skip movie %08x/%u.\n", State.Movie, State.Instance);
-			Send_Status();
+			Send_Status(true);
 		}
 
 
@@ -178,18 +180,27 @@ namespace MovieSkip
 	}	// namespace
 
 
+	void Begin_Match(void)
+	{
+		State = VoteState();
+		MoviesStarted = 0;
+		CompletedMovie = CompletedInstance = 0;
+		LastIgnoredMovie = LastIgnoredInstance = 0;
+	}
+
 	Playback::Playback(char const * name)
 	{
 		State = VoteState();
 #ifdef __ANDROID__
 		Reset_Android_Hold();
+		// A touch that started in gameplay or a previous movie cannot skip this one.
+		AndroidHoldTriggered = Keyboard && Keyboard->AndroidLeftMouseDown.load();
 		AndroidHoldEnabled = true;
 #endif
 		if (!Is_Network_Game()) {
 			return;
 		}
 
-		MoviesStarted++;
 		if (LocalScopeDepth > 0) {
 			DebugString("Movie skip: movie \"%s\" ends on ESC alone.\n", name != NULL ? name : "");
 			return;
@@ -197,7 +208,7 @@ namespace MovieSkip
 
 		State.IsActive = true;
 		State.Movie = Movie_Digest(name);
-		State.Instance = MoviesStarted;
+		State.Instance = ++MoviesStarted;
 		DebugString("Movie skip: movie %08x/%u \"%s\" waits for every player.\n", State.Movie, State.Instance, name != NULL ? name : "");
 	}
 
@@ -209,6 +220,15 @@ namespace MovieSkip
 		Reset_Android_Hold();
 #endif
 		if (State.IsActive) {
+			// Finishing naturally counts as readiness, too. Stay in the movie channel
+			// until every peer has finished or voted, rather than starting gameplay early.
+			Cast_Local_Vote();
+			CDTimerClass<SystemTimerClass> deadline(5 * 60 * TIMER_SECOND);
+			while (!Idle() && deadline > 0 && Is_Network_Game()) Sleep(20);
+			if (deadline == 0) DebugString("Movie sync: timed out waiting for peers.\n");
+			CompletedMovie = State.Movie;
+			CompletedInstance = State.Instance;
+			Send_Status(true);
 			DebugString("Movie skip: movie %08x/%u is over.\n", State.Movie, State.Instance);
 		}
 		State = VoteState();
@@ -282,6 +302,23 @@ namespace MovieSkip
 	{
 		unsigned int const movie = packet.MovieSkip.Movie;
 		unsigned int const instance = packet.MovieSkip.Instance;
+		// A peer may miss our last readiness datagram. Re-acknowledge the last
+		// completed movie while it is still waiting, with a bounded reply rate.
+		if (movie == CompletedMovie && instance == CompletedInstance && CompletedInstance != 0) {
+			if (CompletionReplyTimer == 0) {
+				GlobalPacketType reply;
+				NetGlobal::Initialize_Packet(reply, NET_MOVIE_SKIP);
+				std::strncpy(reply.Name, Session.Players[0]->Name, sizeof(reply.Name)-1);
+				reply.MovieSkip.Movie = movie;
+				reply.MovieSkip.Instance = instance;
+				reply.MovieSkip.Vote = 1;
+				for (int i=1; i<Session.Players.Count(); ++i) if (Session.Players[i]->Player.ID == player)
+					Ipx.Send_Global_Message(&reply, sizeof(reply), false, &Session.Players[i]->Address);
+				CompletionReplyTimer = TIMER_SECOND;
+			}
+			return;
+		}
+
 		if (!State.IsActive || movie != State.Movie || instance != State.Instance) {
 			if (packet.MovieSkip.Vote != 0 && (movie != LastIgnoredMovie || instance != LastIgnoredInstance)) {
 				DebugString("Movie skip: ignored a vote for movie %08x/%u.\n", movie, instance);

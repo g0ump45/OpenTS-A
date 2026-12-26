@@ -178,9 +178,11 @@ __forceinline int NewMenuClass::Game_Select_Loop(NewMenuClass * menu)
 /// graphical menu is unavailable.</returns>
 int NewMenuClass::Process_Game_Select(void)
 {
+	#ifndef __ANDROID__
 	if (MixFile == NULL) {
 		return(NSEL_OLD_MENU);
 	}
+#endif
 
 	return(Game_Select_Loop(this));
 }
@@ -213,7 +215,11 @@ int NewMenuClass::Display_Menu(char const * section, DynamicVectorClass<int> & o
 	GraphicMenu * menu = Do_Graphic_Menu("NewMenu.INI", section);
 
 	if (menu == NULL) {
+#ifdef __ANDROID__
+		return Android_Shell_Menu(section, options);
+#else
 		return(NSEL_OLD_MENU);
+#endif
 	}
 
 	delete [] Background;
@@ -233,7 +239,9 @@ int NewMenuClass::Display_Menu(char const * section, DynamicVectorClass<int> & o
 	if (strcmp(section, "MainMenu") == 0 && !Addon_Installed(ADDON_FIRESTORM)) menu->Set_Item_Enabled(GMENU_FIRESTORM, false);
 	#endif
 #ifdef __ANDROID__
-	if (Android_Localized_Menu() && strcmp(section, "MainMenu") != 0) {
+	bool const gameSelect = strcmp(section, "MainMenu") == 0;
+	if ((gameSelect && !menu->Has_Enabled_Item(GMENU_TIBSUN))
+		|| (!gameSelect && Android_Localized_Menu())) {
 		Theme.Play_Song(Theme.From_Name(menu->ThemeName.Peek()));
 		delete menu;
 		return Android_Shell_Menu(section, options);

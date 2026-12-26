@@ -49,7 +49,17 @@
 #include "android_video.h"
 #include "android_controls.h"
 #include "android_shortcuts.h"
-#include "textbtn.h"
+#include "_convert.h"
+#include "dialog.h"
+#include "draw.h"
+#include "font.h"
+#include "scheme.h"
+#include "shapeset.h"
+#include "sidebar.h"
+#include "techno.h"
+#include "house.h"
+#include <array>
+#include <optional>
 #include "globals.h"
 #include "win.h"
 #include "movies.h"
@@ -80,8 +90,27 @@
 #include "zbuffer.h"
 
 #include "bench.hh"
+#ifdef __ANDROID__
+#include "android_options.h"
+#endif
 
 #include <algorithm>
+
+#ifdef __ANDROID__
+namespace {
+void Draw_Touch_Action(Rect const & button, char const * label)
+{
+	VisibleSurface->Fill_Rect(button, DSurface::Build_Hicolor_Pixel(20, 25, 19));
+	VisibleSurface->Draw_Rect(button, DSurface::Build_Hicolor_Pixel(114, 115, 95));
+	auto * scheme = Fetch_Scheme_By_Name(DEFAULT_GADGET_SCHEME);
+	if (scheme && scheme->Converter)
+		Simple_Text_Print(label, *VisibleSurface, button, Point2D(button.Width / 2, 6),
+			scheme, TBLACK, TPF_BUTTON, PURPLE);
+}
+
+}
+#include "tactical_draw.inc"
+#endif
 
 void Multiplayer_Debug_Print(void);
 
@@ -614,26 +643,39 @@ void Update_Visible_Surface(Surface *surface, Rect *rect)
 		Surface * const previous = LogicalSurface;
 		LogicalSurface = VisibleSurface;
 		Session.Messages.Draw();
-		using namespace touch_shortcuts;
-		int placement = AndroidControls.ShortcutPlacement.load();
-		bool show = placement && _dialog_count == 0 && GameInFocus && !Session.Play && !Session.Messages.Is_Edit() &&
-			SpecialDialog == SDLG_NONE && !(Scen && Scen->IsInputLocked) && !AndroidMenuActive.load() && !Movie_Is_Playing();
-		int left = Options.IsSidebarOnRight ? TacticalRect.X : SidebarRect.Width;
-		bool bottom = placement == 1;
-		auto layout = panel.frame(show, left + (TacticalRect.Width - 3 * Step) / 2,
-			bottom ? TacticalRect.Y + TacticalRect.Height - Size - 8 : TacticalRect.Y + 8,
-			bottom ? -1 : 1);
-		if (show) for (int id = layout.expanded ? 1 : Groups; id <= Base; ++id) {
-			std::string label = id == Groups ? (layout.expanded ? "[-]" : "[+]") :
-				id == Base ? "Base" : std::to_string(id);
-			TextButtonClass button(0, label.c_str(), TPF_BUTTON, layout.left(id), layout.top(id), Size, Size, false, false);
-			button.Draw_Me(true);
+		bool const editing = AndroidEditShortcuts.load();
+		bool const confirming = AndroidControls.ConfirmPlacement.load() && Map.PendingObject;
+		bool const interactive = _dialog_count == 0 && GameInFocus && !Session.Play && !Session.Messages.Is_Edit() &&
+			SpecialDialog == SDLG_NONE && !AndroidMenuActive.load() && !Movie_Is_Playing();
+		Rect const action(TacticalRect.X + TacticalRect.Width / 2 - 48, TacticalRect.Y + 5, 96, 30);
+		bool const placementReady = Android_Placement_Target_Ready();
+		int holdX, holdY;
+		int const progress = Android_Production_Hold(holdX, holdY);
+		if (interactive && progress > 0 && Map.IsSidebarActive) {
+			constexpr int width = SidebarClass::StripClass::OBJECT_WIDTH;
+			holdY += SidebarClass::StripClass::OBJECT_HEIGHT - 5;
+			VisibleSurface->Fill_Rect(Rect(holdX, holdY, width, 5), DSurface::Build_Hicolor_Pixel(18, 20, 17));
+			VisibleSurface->Fill_Rect(Rect(holdX, holdY + 1, 1 + (width - 1) * progress / 100, 3),
+				progress == 100 ? DSurface::Build_Hicolor_Pixel(96, 255, 60) : DSurface::Build_Hicolor_Pixel(255, 200, 40));
+		}
+		if (interactive && editing) Draw_Touch_Action(action, "Done");
+		else if (interactive && confirming && placementReady) Draw_Touch_Action(action, "Place");
+		int chatX;
+		if (_dialog_count == 0 && GameInFocus && Android_Match_Chat_Button(chatX)) {
+			Rect const button(chatX, 0, 64, 16);
+			VisibleSurface->Fill_Rect(button, DSurface::Build_Hicolor_Pixel(20, 25, 19));
+			VisibleSurface->Draw_Rect(button, DSurface::Build_Hicolor_Pixel(114, 115, 95));
+			auto * scheme = Fetch_Scheme_By_Name(DEFAULT_GADGET_SCHEME);
+			if (scheme && scheme->Converter)
+				Simple_Text_Print("Chat", *VisibleSurface, button, Point2D(32, 2),
+					scheme, TBLACK, TPF_BUTTON, PURPLE);
 		}
 		LogicalSurface = previous;
 	}
 #endif
 	Heal_Dialog_Controls();
 #ifdef __ANDROID__
+	Draw_Tactical_Controls(surface == CompositeSurface);
 	DSurface * visible = static_cast<DSurface *>(VisibleSurface);
 	Android_Video_Present(visible->Get_Buffer(), visible->Get_Width(), visible->Get_Height(), visible->Stride(), surface == CompositeSurface && ScenarioActive);
 #else

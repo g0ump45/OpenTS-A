@@ -7,6 +7,9 @@
 
 #include "always.h"
 #include "mouse.h"
+#ifdef __ANDROID__
+#include "android_cursor.h"
+#endif
 #include "_mixfile.h"
 #include "animtype.h"
 #include "builtype.h"

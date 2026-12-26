@@ -45,6 +45,9 @@
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 #include "always.h"
+#ifdef __ANDROID__
+#include "android_lan_game.h"
+#endif
 
 #include "session.h"
 
@@ -55,6 +58,7 @@
 #include "addon.h"
 #include "ccini.h"
 #include "conquer.h"
+#include "co_commanders_routing.h"
 #include "data.h"
 #include "dbgprint.h"
 #include "deploymentconfig.h"
@@ -427,10 +431,42 @@ int SessionClass::Create_Connections(void)
  *=========================================================================*/
 bool SessionClass::Am_I_Master(void)
 {
-	return(PlayerPtr != NULL && PlayerPtr->HeapID == Master_Player_ID());
+	return(PlayerPtr != NULL && Local_Network_Player_ID() == Master_Player_ID());
 
 }	// end of Am_I_Master
 
+
+namespace {
+co_commanders::OrderRouting CommanderOrders;
+}
+
+bool SessionClass::Uses_Campaign_Rules() const
+{
+#ifdef __ANDROID__
+	if (Android_LAN_Co_Commanders()) return true;
+#endif
+	return Type == GAME_NORMAL;
+}
+
+bool SessionClass::Configure_Co_Commanders(std::vector<int> const & seats, int local, int house)
+{
+	return CommanderOrders.Configure(seats, local, house, Houses.Count());
+}
+
+void SessionClass::Reset_Co_Commanders(void)
+{
+	CommanderOrders = {};
+}
+
+int SessionClass::Local_Network_Player_ID(void) const
+{
+	return CommanderOrders.Local_Sender(PlayerPtr != NULL ? PlayerPtr->HeapID : -1);
+}
+
+int SessionClass::Command_House_ID(int sender) const
+{
+	return CommanderOrders.Command_House(sender);
+}
 
 /// <summary>
 /// Returns the house that decides for the match: the timing authority while it still holds a

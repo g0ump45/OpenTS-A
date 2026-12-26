@@ -55,6 +55,7 @@
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 #include "always.h"
+#include "android_lan_game.h"
 #ifdef __ANDROID__
 #include "android_compat.h"
 #include "android_options.h"
@@ -100,6 +101,7 @@
 #include "bullettype.h"
 #include "campaign.h"
 #include "ccfile.h"
+#include "language_rules_compat.h"
 #include "cctooltip.h"
 #include "cell.h"
 #include "chat.h"
@@ -1532,7 +1534,7 @@ static bool Init_Rules(void)
 
         CCFileClass lang_file(DeploymentConfig.LanguageRulesFile.c_str());
 
-        if (lang_file.Is_Available() == true) {
+        if (Use_Language_Rules(lang_file)) {
                 CCINIClass lang_ini;
 
                 if (lang_ini.Load(lang_file, true) > 1) {
@@ -1663,7 +1665,8 @@ restart:
         **      Main menu processing; only do this if we're not in editor mode.
         */
 #ifdef __ANDROID__
-          int const menu_result = Android_Main_Menu();
+          bool const continueCampaign = Android_LAN_Take_Campaign_Continuation();
+          int const menu_result = continueCampaign ? 3 : Android_Main_Menu();
           if (menu_result == 0) return(false);
           gameloaded = menu_result == 2;
           selection = menu_result == 3 ? SEL_MULTIPLAYER_GAME : SEL_CAMPAIGN_GAME;
@@ -2039,6 +2042,10 @@ restart:
                         }
                 }
 
+#ifdef __ANDROID__
+                if (continueCampaign) Environment.Restore();
+#endif
+
                 // The mission read clears these, so a launch file's carried-over flags are set after it.
                 if (Spawner_Is_Active() && Session.Type == GAME_NORMAL) {
                         for (int index = 0; index < ARRAY_SIZE(Environment.Globals); index++) {
@@ -2071,6 +2078,9 @@ restart:
                 Session.Create_Connections();
                 Spawner_Announce_Master();
                 SaveManager.Multiplayer_Saves_Begin_Match(gameloaded || Session.LoadGame);
+#ifdef __ANDROID__
+                if (Android_LAN_Co_Commanders()) SaveManager.Disable_Multiplayer_Saving();
+#endif
 
                 if (Session.Type == GAME_IPX) {
                         Ipx.Set_Timing(std::max<unsigned>(TIMER_SECOND / 4, Ipx.Global_Response_Time() + 2), (unsigned int) -1, 10 * TIMER_SECOND);
@@ -4947,6 +4957,44 @@ class AllianceCommandClass : public CommandClass
 };
 
 
+#include <chrono>
+class SelectAllUnitsCommandClass : public CommandClass
+{
+        using Clock = std::chrono::steady_clock;
+        mutable Clock::time_point last{};
+        static void Select_Unit(ObjectClass * obj)
+        {
+                if (!obj || !obj->IsActive || !obj->IsDown || obj->IsInLimbo || obj->IsSelected ||
+                    (obj->RTTI != RTTI_INFANTRY && obj->RTTI != RTTI_UNIT && obj->RTTI != RTTI_AIRCRAFT)) return;
+                auto * house = obj->Owner_HouseClass();
+                // Use the regular selection path, including Co-Commander reservations.
+                if (house && house->Is_Player_Control() && obj->Select()) AllowVoice = false;
+        }
+public:
+        char const * Get_Unique_Name() const override { return "AllUnits"; }
+        char const * Get_Display_Name() const override { return "All Units"; }
+        char const * Get_Category() const override { return Fetch_String(TXT_SELECTION); }
+        char const * Get_Description() const override { return "Select units in view. Press twice for the whole map."; }
+        void Execute() const override
+        {
+                if (!TacticalMap || Map.PendingObject) return;
+                auto now = Clock::now();
+                bool whole = last != Clock::time_point{} && now - last < std::chrono::milliseconds(500);
+                last = whole ? Clock::time_point{} : now;
+                if (!whole) {
+                        Unselect_All();
+                        TacticalMap->Select_These(TacticalRect, Select_Unit);
+                        return;
+                }
+                AllowVoice = true;
+                for (int i = 0; i < Technos.Count(); ++i) {
+                        auto * t = Technos[i];
+                        if (t && t->IsActive && t->IsDown && Map.In_Radar(t->Center_Coord())) Select_Unit(t);
+                }
+                AllowVoice = true;
+        }
+};
+
 class SelectViewCommandClass : public CommandClass
 {
         public:
@@ -6845,7 +6893,8 @@ static void Init_Commands(void)
         AllCommands.Add(new CenterBaseCommandClass);
         AllCommands.Add(new CenterViewCommandClass);
 
-        AllCommands.Add(new ScatterCommandClass);
+        auto * scattercmd = new ScatterCommandClass;
+        AllCommands.Add(scattercmd);
         AllCommands.Add(new GuardCommandClass);
         AllCommands.Add(new StopCommandClass);
         AllCommands.Add(new DeployCommandClass);
@@ -6942,7 +6991,11 @@ static void Init_Commands(void)
         const CommandClass * delwpcmd = new DeleteWaypointCommandClass;
         AllCommands.Add(delwpcmd);
 
+        auto * allunitscmd = new SelectAllUnitsCommandClass;
+        AllCommands.Add(allunitscmd);
         Init_Hotkeys();
+        Claim_Free_Key(KN_E, allunitscmd);
+        Claim_Free_Key(KN_X, scattercmd);
 
         if (HotkeyCommands.Is_Present(KN_DELETE)) {
                 HotkeyCommands.Remove_Index(KN_DELETE);

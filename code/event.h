@@ -110,6 +110,8 @@ class EventClass
 
 			LATENCYFUDGE,
 			NETWORK_REPORT,
+			COMMANDER_SELECT,
+			COMMANDER_DESELECT,
 
 			LAST_EVENT,			// one past the last event
 		};

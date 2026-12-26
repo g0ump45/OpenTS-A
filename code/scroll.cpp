@@ -37,6 +37,7 @@
 #include "android_pointer_layout.h"
 #endif
 #include "always.h"
+#include "tactical_controls.h"
 
 #ifdef __ANDROID__
 #include <android/log.h>
@@ -120,7 +121,6 @@ ScrollClass::ScrollClass(void) :
 	IsMouseDown(false)
 #ifdef __ANDROID__
         , AndroidDragActive(false)
-        , AndroidDragPoint(0,0)
 #endif
 {
 	//Counter = SCROLL_DELAY;
@@ -167,9 +167,6 @@ void ScrollClass::Serialize(SaveStreamClass & stream)
 #define	EVA_WIDTH		80
 void ScrollClass::AI(KeyNumType &input, Point2D const & xy)
 {
-#ifdef __ANDROID__
-	__android_log_print(ANDROID_LOG_INFO, "OpenTS-ScrollAI", "ScrollClass::AI called input=%d xy=(%d,%d)", input, xy.X, xy.Y);
-#endif
 	Scroll_AI();
 	BASECLASS::AI(input, xy);
 }
@@ -200,8 +197,8 @@ bool ScrollClass::Resolve_Point(Point2D const & point, Cell & cell, Coord & coor
 		return(false);
 	}
 
-	cell = (TacticalMap != NULL) ? TacticalMap->Pixel_To_Cell(point + TacticalRect.TopLeft) : CELL_NONE;
-	coord = (TacticalMap != NULL) ? TacticalMap->Pixel_To_Coord(point + TacticalRect.TopLeft) : COORD_NONE;
+	cell = (TacticalMap != NULL) ? TacticalMap->Pixel_To_Cell(point + TacticalRect.Top_Left()) : CELL_NONE;
+	coord = (TacticalMap != NULL) ? TacticalMap->Pixel_To_Coord(point + TacticalRect.Top_Left()) : COORD_NONE;
 
 	if (TacticalMap != NULL && Map.In_Radar(coord)) {
 		Coord coord_height_adjusted = Coord(cell, Map.Get_Height_GL(Coord(cell)));
@@ -562,6 +559,28 @@ void ScrollClass::Scroll_AI(void)
 	}
 	_LastScrollPollTime = now;
 
+#ifdef __ANDROID__
+	android_controller::Tick(_ScrollFraction, !IgnoreInput && !AndroidDragActive);
+	static unsigned int lastRightTrace = 0;
+	if (Keyboard->AndroidHardwareKeys[VK_RBUTTON].load() && now - lastRightTrace >= 500) {
+		Point2D const pointer = MouseCursor->Get_Mouse_Point() - TacticalRect.Top_Left();
+		__android_log_print(ANDROID_LOG_INFO, "OpenTS-MousePan",
+			"latch=%d ignore=%d tactical=%d rubber=%d coast=%d drag=%d dx=%d dy=%d dt=%.2f",
+			IsMouseDown, IgnoreInput, int(TacticalActive), IsRubberBand, IsCoastScrollAllowed,
+			IsDragOperation, pointer.X - RightPressPoint.X, pointer.Y - RightPressPoint.Y, _ScrollFraction);
+		lastRightTrace = now;
+	}
+	if (AndroidDragActive) {
+		Point2D const pointer(Keyboard->AndroidTouchX.load(), Keyboard->AndroidTouchY.load());
+		if (!Keyboard->AndroidHardwareKeys[VK_RBUTTON].load() || !TacticalActive || !GameActive || IgnoreInput || SpecialDialog != SDLG_NONE) {
+			Android_Right_Mouse_Button(pointer, false, true);
+		} else {
+			Scroll_Coast(pointer - TacticalRect.Top_Left());
+		}
+		return;
+	}
+#endif
+
 	if (!IgnoreInput) {
 		Point2D tacti = TacticalRect.Top_Left();
 		Point2D mouse = MouseCursor->Get_Mouse_Point();
@@ -593,9 +612,6 @@ void ScrollClass::Scroll_AI(void)
 #endif
 
 		if (IsMouseDown == true) {
-#ifdef __ANDROID__
-                        __android_log_print(ANDROID_LOG_INFO, "OpenTS-Drag", "IsMouseDown=1 LeftDown=%d", Keyboard->Down(KN_LMOUSE));
-#endif
 			if (Keyboard->Down(KN_LMOUSE)) {
 #ifdef __ANDROID__
 				if (!AndroidControls.SelectionBox.load()) {
@@ -637,6 +653,9 @@ void ScrollClass::Scroll_AI(void)
 /// <returns>bool; Is the map moving or being dragged about?</returns>
 bool ScrollClass::Is_Scrolling(void) const
 {
+#ifdef __ANDROID__
+	if (AndroidDragActive && IsDragOperation) return true;
+#endif
 	if (IsMouseDown || IgnoreInput) {
 		return(true);
 	}
@@ -656,9 +675,6 @@ bool ScrollClass::Is_Scrolling(void) const
 /// </summary>
 void ScrollClass::Message_Handler(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
 {
-#ifdef __ANDROID__
-	__android_log_print(ANDROID_LOG_INFO, "OpenTS-Tactical", "msg=%u Tactical=%d Scenario=%d Game=%d Map=%p Mouse=%p Dialog=%d Ignore=%d", message, TacticalActive, ScenarioActive, GameActive, TacticalMap, MouseCursor, SpecialDialog, IgnoreInput);
-#endif
 	if (!TacticalActive) {
 		return;
 	}
@@ -686,6 +702,14 @@ void ScrollClass::Message_Handler(HWND hwnd, UINT message, WPARAM wParam, LPARAM
 	if (IgnoreInput && message != WM_CAPTURECHANGED) {
 		return;
 	}
+
+    // UI Cancel uses the original cancellation routine even when its button is
+    // over void terrain. It creates no synthetic battlefield click or order.
+    if(message==touch_shortcuts::CancelMessage){
+        Abort_Drag_Select();
+        DisplayClass::Mouse_Right_Release(Point2D());
+        return;
+    }
 
 	Cell			cell;						/// cell click happened over
 	Coord			coord;						/// coord click happened over
@@ -725,9 +749,6 @@ void ScrollClass::Message_Handler(HWND hwnd, UINT message, WPARAM wParam, LPARAM
 
 		case WM_LBUTTONUP:
 			if (IsMouseDown == true) {
-#ifdef __ANDROID__
-                        __android_log_print(ANDROID_LOG_INFO, "OpenTS-Drag", "IsMouseDown=1 LeftDown=%d", Keyboard->Down(KN_LMOUSE));
-#endif
 
 				POINTS pts = MAKEPOINTS(lParam);
 				point.X = pts.x - TacticalRect.X;
@@ -757,9 +778,6 @@ void ScrollClass::Message_Handler(HWND hwnd, UINT message, WPARAM wParam, LPARAM
 
 		case WM_RBUTTONUP:
 			if (IsMouseDown == true) {
-#ifdef __ANDROID__
-                        __android_log_print(ANDROID_LOG_INFO, "OpenTS-Drag", "IsMouseDown=1 LeftDown=%d", Keyboard->Down(KN_LMOUSE));
-#endif
 				Map.Mouse_Right_Release(point);
 				BASECLASS::Abort_Drag_Select();
 				IsMouseDown = false;
@@ -960,6 +978,26 @@ void ScrollClass::Mouse_Right_Press(Point2D const & point)
 		Show_Mouse();
 	}
 }
+
+#ifdef __ANDROID__
+void ScrollClass::Android_Right_Mouse_Button(Point2D const & pointer, bool down, bool canceled)
+{
+	Point2D const point = pointer - TacticalRect.Top_Left();
+	if (down) {
+		if (!TacticalActive || !ScenarioActive || !GameActive || !TacticalMap || !MouseCursor
+			|| IgnoreInput || SpecialDialog != SDLG_NONE || point.X < 0 || point.X >= TacticalRect.Width
+			|| point.Y < 0 || point.Y >= TacticalRect.Height) return;
+		Abort_Drag_Select();
+		Mouse_Right_Press(point);
+		AndroidDragActive = true;
+	} else if (AndroidDragActive) {
+		AndroidDragActive = false;
+		if (canceled || std::abs(point.X - RightPressPoint.X) > GetSystemMetrics(SM_CXDRAG) * 2
+			|| std::abs(point.Y - RightPressPoint.Y) > GetSystemMetrics(SM_CYDRAG) * 2) IsDragOperation = true;
+		Mouse_Right_Release(point);
+	}
+}
+#endif
 
 
 /// <summary>

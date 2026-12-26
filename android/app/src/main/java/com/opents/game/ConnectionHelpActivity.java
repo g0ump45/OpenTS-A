@@ -16,7 +16,8 @@ public class ConnectionHelpActivity extends Activity {
         instructions.setTextColor(0xffa8e89a);
         instructions.setTextSize(18);
         instructions.setTextIsSelectable(true);
-        instructions.setText(
+        MultiplayerText words = new MultiplayerText(this);
+        instructions.setText(words.help(
             "CONNECTION HELP\n\n" +
             "Before you start\n" +
             "Both phones need the same OpenTS-A build and matching game files. Keep the game open on both phones.\n\n" +
@@ -46,11 +47,11 @@ public class ConnectionHelpActivity extends Activity {
             "Gameplay check stuck: for public-IP play, check UDP 49153 on BOTH routers.\n" +
             "Content mismatch: use matching builds, maps and game files.\n" +
             "Changed network: return to the menu, check the new address and host again.\n\n" +
-            "Tailscale reference: tailscale.com/docs/reference/faq/firewall-ports\n");
+            "Tailscale reference: tailscale.com/docs/reference/faq/firewall-ports\n"));
         scroll.addView(instructions);
         layout.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         Button back = new Button(this);
-        back.setText("Back to game"); back.setOnClickListener(v -> finish());
+        back.setText(words.get("Back to game")); back.setOnClickListener(v -> finish());
         layout.addView(back);
         setContentView(layout);
     }

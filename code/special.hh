@@ -28,4 +28,7 @@ enum SpecialDialogType {
 	SDLG_SPECIAL,
 	SDLG_QUICKLOAD,
 	SDLG_LOAD,
+#ifdef __ANDROID__
+	SDLG_CHAT,
+#endif
 };

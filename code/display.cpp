@@ -83,6 +83,7 @@
  *   DisplayClass::Write_INI -- Write the map data to the INI file specified.                  *
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
+#include "german_display.h"
 #include "always.h"
 
 #include "display.h"
@@ -695,7 +696,7 @@ Cell DisplayClass::Set_Cursor_Pos(Cell const & xpos)
 	**	Follow the mouse position if no cell number is provided.
 	*/
 	if (pos == CELL_NONE) {
-		Point2D tl = TacticalRect.TopLeft;
+		Point2D tl = TacticalRect.Top_Left();
 		if (TacticalRect.Is_Point_Within(MouseCursor->Get_Mouse_Point())) {
 			Point2D mouse = MouseCursor->Get_Mouse_Point();
 			Cell click = Map.Click_Cell_Calc(mouse);
@@ -948,23 +949,14 @@ void DisplayClass::Submit(ObjectClass const * object)
  *=============================================================================================*/
 void DisplayClass::Remove(ObjectClass const * object)
 {
-	assert(object != 0);
-	assert(object->IsActive);
+	assert(object != nullptr);
+	if (!object || object->Layer == LAYER_NONE) return;
 
-	if (object) {
-		if (object->Layer != LAYER_NONE) {
-			if (Layer[object->Layer].Delete((ObjectClass *)object)) {
-				((ObjectClass *)object)->Layer = LAYER_NONE;
-			}
-
-			if (object->Layer != LAYER_NONE) {
-				for (int l = LAYER_FIRST; l < LAYER_COUNT; l++) {
-					while (Layer[l].Delete((ObjectClass *)object)) { } // delete all instances
-				}
-				((ObjectClass *)object)->Layer = LAYER_NONE;
-			}
-		}
+	// Purge every occurrence before the object can be destroyed.
+	for (int layer = LAYER_FIRST; layer < LAYER_COUNT; ++layer) {
+		while (Layer[layer].Delete(const_cast<ObjectClass *>(object))) {}
 	}
+	const_cast<ObjectClass *>(object)->Layer = LAYER_NONE;
 }
 
 
@@ -3761,7 +3753,7 @@ char const * DisplayClass::Help_Text(int id)
 	ObjectClass * object;
 	bool fog, shadow;
 
-	Map.Resolve_Point(Get_Mouse_Point() - TacticalRect.TopLeft, cell, coord, object, fog, shadow);
+	Map.Resolve_Point(Get_Mouse_Point() - TacticalRect.Top_Left(), cell, coord, object, fog, shadow);
 
 	/*
 	**	Give a generic help message when over shadow terrain.
@@ -3792,7 +3784,7 @@ char const * DisplayClass::Help_Text(int id)
 		**	Fetch the name of the object. If it is an enemy object, then
 		**	the exact identity is glossed over with a generic text.
 		*/
-		text = object->Full_Name();
+		text = German_Display(object->Full_Name());
 
 		if (techno != NULL) {
 			if (object->RTTI != RTTI_BUILDING || !((BuildingClass *)object)->IsNominal) {

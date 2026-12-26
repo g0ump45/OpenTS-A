@@ -109,6 +109,8 @@ void AudioEventPoolClass::Shutdown(void)
 			Kill(event, 0.0f);
 			Finish(event);
 		}
+		// Device rendering has already stopped during shutdown.
+		Release_Pins(event);
 	}
 	delete[] Events;
 	Events = nullptr;
@@ -169,32 +171,30 @@ AudioEventPoolClass::EventClass const * AudioEventPoolClass::Lookup(AudioHandle 
 
 AudioEventPoolClass::EventClass * AudioEventPoolClass::Allocate(void)
 {
-	// A finished event whose voice is still ramping down keeps its slot until the
-	// voice is reaped, unless nothing else is free.
-	for (int pass = 0; pass < 2; pass++) {
-		for (int i = 0; i < AUDIO_MAX_EVENTS; i++) {
-			EventClass & event = Events[i];
-			bool free = event.State == AUDIO_EVENT_FREE || (event.State == AUDIO_EVENT_DONE && (event.Voice < 0 || pass == 1));
-			if (!free) {
-				continue;
-			}
-			if (event.Voice >= 0 && Mixer->Voice_State((unsigned)event.Voice) == AudioVoiceState::DONE) {
-				Mixer->Free_Voice((unsigned)event.Voice);
-			}
-			unsigned generation = event.Generation;
-			std::memset(&event, 0, sizeof(event));
-			event.State = AUDIO_EVENT_FREE;
-			event.Generation = generation;
-			event.Voice = -1;
-			event.Pitch = 1.0f;
-			event.VShiftFactor = 1.0f;
-			event.BaseVolume = 1.0f;
-			event.RequestVolume = 1.0f;
-			event.CyclesLeft = 1;
-			event.BodyPick = -1;
-			event.Order = ++StartOrder;
-			return(&event);
+	// A stopped voice can still read the sequence and its clips while it fades.
+	for (int i = 0; i < AUDIO_MAX_EVENTS; i++) {
+		EventClass & event = Events[i];
+		if (event.State != AUDIO_EVENT_FREE && event.State != AUDIO_EVENT_DONE) {
+			continue;
 		}
+		if (event.Voice >= 0) {
+			if (Mixer->Voice_State((unsigned)event.Voice) != AudioVoiceState::DONE) continue;
+			Release_Voice(event);
+			Release_Pins(event);
+		}
+		unsigned generation = event.Generation;
+		std::memset(&event, 0, sizeof(event));
+		event.State = AUDIO_EVENT_FREE;
+		event.Generation = generation;
+		event.Voice = -1;
+		event.Pitch = 1.0f;
+		event.VShiftFactor = 1.0f;
+		event.BaseVolume = 1.0f;
+		event.RequestVolume = 1.0f;
+		event.CyclesLeft = 1;
+		event.BodyPick = -1;
+		event.Order = ++StartOrder;
+		return(&event);
 	}
 	return(nullptr);
 }
@@ -298,7 +298,7 @@ void AudioEventPoolClass::Kill(EventClass & event, float fade)
 
 void AudioEventPoolClass::Finish(EventClass & event)
 {
-	Release_Pins(event);
+	if (event.Voice < 0) Release_Pins(event);
 	if (event.Counted) {
 		event.Type->LiveCount--;
 		event.Counted = false;
@@ -692,10 +692,10 @@ void AudioEventPoolClass::Reap_Voices(unsigned now)
 			continue;
 		}
 		Release_Voice(event);
+		Release_Pins(event);
 		if (event.State != AUDIO_EVENT_PLAYING) {
 			continue;
 		}
-		Release_Pins(event);
 		bool more = event.DelayedLoop && !event.EndRequested && (event.CyclesLeft < 0 || event.CyclesLeft > 1);
 		bool decayowed = event.DelayedLoop && event.EndRequested && !event.DecayIssued && event.Type->DecayCount > 0;
 		if (event.Stolen) {

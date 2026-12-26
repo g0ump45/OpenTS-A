@@ -29,6 +29,25 @@
 
 #include <cstdio>
 #include <cstring>
+#ifdef __ANDROID__
+#include <chrono>
+#include <unordered_map>
+
+bool AndroidMatchChatMuted = false;
+std::vector<std::string> AndroidMatchChatHistory;
+
+namespace {
+using ChatClock = std::chrono::steady_clock;
+std::unordered_map<int, ChatClock::time_point> lastMessageByHouse;
+}
+
+void Android_Reset_Match_Chat()
+{
+	AndroidMatchChatMuted = false;
+	AndroidMatchChatHistory.clear();
+	lastMessageByHouse.clear();
+}
+#endif
 
 
 /// <summary>
@@ -127,7 +146,11 @@ bool Chat_Begin(ChatScopeType scope, int house)
 /// </summary>
 void Chat_Send(char const * text)
 {
-	ChatScopeType scope = Session.MessageScope;
+	Chat_Send(text, Session.MessageScope);
+}
+
+void Chat_Send(char const * text, ChatScopeType scope)
+{
 
 	std::memset(&Session.GPacket, 0, sizeof(Session.GPacket));
 	Session.GPacket.Command = NET_MESSAGE;
@@ -165,6 +188,8 @@ void Chat_Send(char const * text)
 /// </summary>
 void Chat_Receive(GlobalPacketType const & packet, IPXAddressClass & from)
 {
+	if (packet.Message.Buf[0] == '\0' ||
+		!std::memchr(packet.Message.Buf, '\0', sizeof(packet.Message.Buf))) return;
 	HouseClass const * sender = NULL;
 	for (int index = 0; index < Ipx.Num_Connections(); index++) {
 		int id = Ipx.Connection_ID(index);
@@ -184,6 +209,15 @@ void Chat_Receive(GlobalPacketType const & packet, IPXAddressClass & from)
 		return;
 	}
 
+	#ifdef __ANDROID__
+	if (AndroidMatchChatMuted) return;
+	auto const now = ChatClock::now();
+	auto & previous = lastMessageByHouse[sender->HeapID];
+	if (previous != ChatClock::time_point{} && now - previous < std::chrono::milliseconds(500)) return;
+	previous = now;
+	if (AndroidMatchChatHistory.size() == 32) AndroidMatchChatHistory.erase(AndroidMatchChatHistory.begin());
+	AndroidMatchChatHistory.emplace_back(std::string(static_cast<char const *>(sender->IniName)) + ": " + packet.Message.Buf);
+#endif
 	Chat_Show(sender, packet.Message.Scope, Session.Players[0]->Name, packet.Message.Buf);
 	std::strcpy(Session.LastMessage, packet.Message.Buf);
 }

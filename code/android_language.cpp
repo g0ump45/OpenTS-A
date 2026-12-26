@@ -786,12 +786,466 @@ void Android_Init_Language()
         Read_Language_Strings(bytes, code, Android_Language_Strings());
 }
 
+bool Android_German_Game(void)
+{
+    return AndroidLanguageCode == 7;
+}
+
+// The German resource DLL predates these controls and leaves a few entries in English.
+static char const * German_Fallback(int id)
+{
+    switch (id) {
+        case TXT_NO_EC_ENABLE_RESPONSE: return "Fehler – Modem reagiert nicht auf die Aktivierung der Fehlerkorrektur. Prüfen Sie die Windows-Einstellungen.";
+        case TXT_WDT_INFO_CORRUPT: return "Die Daten der World Domination Tour fehlen oder sind beschädigt.";
+        case TXT_BAD_MAP_01: return "Der Gastgeber hat eine";
+        case TXT_BAD_MAP_02: return "geänderte Karte gewählt.";
+        case TXT_BAD_MAP_03: return "Das könnte ihm einen";
+        case TXT_BAD_MAP_04: return "unfairen Vorteil geben.";
+        case TXT_BAD_MAP_05: return "Keine Vorschau verfügbar.";
+        case TXT_MANUAL_PLACE: return "Gebäude platzieren";
+        case TXT_MANUAL_PLACE_DESC: return "Platziert das fertige Gebäude aus der Seitenleiste.";
+        case TXT_TO_TEAM: return "An Team:";
+        case TXT_TO_OBSERVERS: return "An Zuschauer:";
+        case TXT_CHAT_TAGGED: return "%s [%s]";
+        case TXT_CHAT_TO_TEAM: return "an Team";
+        case TXT_CHAT_TO_OBSERVERS: return "an Zuschauer";
+        case TXT_CHAT_TO_PLAYER: return "an %s";
+        case TXT_CHAT: return "Chat";
+        case TXT_CHAT_TO_ALL: return "Nachricht an alle";
+        case TXT_CHAT_TO_ALL_DESC: return "Beginnt eine Nachricht an alle Spieler.";
+        case TXT_CHAT_TO_ALLIES: return "Nachricht an Team";
+        case TXT_CHAT_TO_ALLIES_DESC: return "Schreibt an Verbündete oder als Zuschauer an die anderen Zuschauer.";
+        case TXT_AUTOSAVING: return "Speichere automatisch...";
+        case TXT_AUTOSAVE_FAILED: return "Automatisches Speichern fehlgeschlagen.";
+        case TXT_AUTOSAVE_DESCRIPTION: return "Autospeicher %d: %s";
+        case TXT_AUTOSAVE_MULTIPLAYER: return "Mehrspieler (automatisch)";
+        case TXT_SAVE_FAILED: return "Spiel konnte nicht gespeichert werden.";
+        case TXT_REPEAT_LAST_BUILDING: return "Letztes Gebäude erneut bauen";
+        case TXT_REPEAT_LAST_BUILDING_DESC: return "Baut das letzte Gebäude erneut, sofern es in der Seitenleiste verfügbar ist.";
+        case TXT_REPEAT_LAST_INFANTRY: return "Letzte Infanterie erneut ausbilden";
+        case TXT_REPEAT_LAST_INFANTRY_DESC: return "Bildet die letzte Infanterie erneut aus, sofern sie in der Seitenleiste verfügbar ist.";
+        case TXT_REPEAT_LAST_UNIT: return "Letztes Fahrzeug erneut bauen";
+        case TXT_REPEAT_LAST_UNIT_DESC: return "Baut das letzte Fahrzeug erneut, sofern es in der Seitenleiste verfügbar ist.";
+        case TXT_REPEAT_LAST_AIRCRAFT: return "Letztes Flugzeug erneut bauen";
+        case TXT_REPEAT_LAST_AIRCRAFT_DESC: return "Baut das letzte Flugzeug erneut, sofern es in der Seitenleiste verfügbar ist.";
+        case TXT_SCROLL_NE: return "Nach Nordosten scrollen";
+        case TXT_SCROLL_NE_DESC: return "Verschiebt die Karte nach Nordosten.";
+        case TXT_SCROLL_SE: return "Nach Südosten scrollen";
+        case TXT_SCROLL_SE_DESC: return "Verschiebt die Karte nach Südosten.";
+        case TXT_SCROLL_SW: return "Nach Südwesten scrollen";
+        case TXT_SCROLL_SW_DESC: return "Verschiebt die Karte nach Südwesten.";
+        case TXT_SCROLL_NW: return "Nach Nordwesten scrollen";
+        case TXT_SCROLL_NW_DESC: return "Verschiebt die Karte nach Nordwesten.";
+        case TXT_JUMP_CAMERA_W: return "Kamera nach Westen";
+        case TXT_JUMP_CAMERA_W_DESC: return "Springt zum westlichen Kartenrand.";
+        case TXT_JUMP_CAMERA_E: return "Kamera nach Osten";
+        case TXT_JUMP_CAMERA_E_DESC: return "Springt zum östlichen Kartenrand.";
+        case TXT_JUMP_CAMERA_N: return "Kamera nach Norden";
+        case TXT_JUMP_CAMERA_N_DESC: return "Springt zum nördlichen Kartenrand.";
+        case TXT_JUMP_CAMERA_S: return "Kamera nach Süden";
+        case TXT_JUMP_CAMERA_S_DESC: return "Springt zum südlichen Kartenrand.";
+        case TXT_PREV_THEME: return "Musik: Voriger Titel";
+        case TXT_PREV_THEME_DESC: return "Spielt den vorigen Musiktitel.";
+        case TXT_NEXT_THEME: return "Musik: Nächster Titel";
+        case TXT_NEXT_THEME_DESC: return "Spielt den nächsten Musiktitel.";
+        case TXT_NOW_PLAYING: return "Es läuft: %s";
+        case TXT_VETERANCY_FILTER: return "Rangfilter";
+        case TXT_VETERANCY_FILTER_DESC: return "Wählt nur Einheiten des höchsten Rangs aus. Erneutes Drücken wechselt den Rang.";
+        case TXT_VETERANCY_FILTER_ADD: return "Rangfilter erweitern";
+        case TXT_VETERANCY_FILTER_ADD_DESC: return "Fügt der Auswahl den nächstniedrigeren Rang hinzu.";
+        case TXT_HEALTH_FILTER: return "Schadensfilter";
+        case TXT_HEALTH_FILTER_DESC: return "Wählt nur die am stärksten beschädigten Einheiten aus. Erneutes Drücken wechselt die Schadensstufe.";
+        case TXT_HEALTH_FILTER_ADD: return "Schadensfilter erweitern";
+        case TXT_HEALTH_FILTER_ADD_DESC: return "Fügt der Auswahl Einheiten mit der nächstgeringeren Schadensstufe hinzu.";
+        case TXT_SELECT_ONE_LESS: return "Auswahl verkleinern";
+        case TXT_SELECT_ONE_LESS_DESC: return "Entfernt die letzte Einheit aus der Auswahl.";
+        case TXT_QUICK_SAVE: return "Schnellspeichern";
+        case TXT_QUICK_SAVE_DESC: return "Speichert das Spiel im Schnellspeicher.";
+        case TXT_QUICK_LOAD: return "Schnellladen";
+        case TXT_QUICK_LOAD_DESC: return "Lädt den Spielstand aus dem Schnellspeicher.";
+        case TXT_QUICKSAVE_DESCRIPTION: return "Schnellspeicher: %s";
+        case TXT_NO_QUICKSAVE: return "Kein Schnellspielstand vorhanden.";
+        case TXT_MOVIE_SKIP_ONE: return "%s möchte das Video überspringen.";
+        case TXT_MOVIE_SKIP_SELF: return "Sie möchten das Video überspringen.";
+        case TXT_MOVIE_SKIP_MANY: return "%d Spieler möchten das Video überspringen.";
+        case TXT_MOVIE_SKIP_AGREE: return "Mit ESC zustimmen. (%d/%d)";
+        case TXT_MOVIE_SKIP_WAIT: return "Warte auf andere Spieler... (%d/%d)";
+        case TXT_SYNC_STATUS_OUT: return "Asynchron";
+        case TXT_SYNC_STATUS_LEFT: return "Ausgestiegen";
+        case TXT_LOADING_IN_SECONDS: return "Laden in %d Sekunden...";
+        case TXT_LOADING_IN_SECOND: return "Laden in 1 Sekunde...";
+        case TXT_LOADING_SAVED_GAME: return "Spielstand wird geladen...";
+        case TXT_CHAT_HINT: return "Hier Nachricht eingeben...";
+        case TXT_DIFFICULTY_LEVEL: return "Schwierigkeit: %s";
+        case TXT_ADD_TO_TEAM: return "Zu Gruppe %2d hinzufügen";
+        case TXT_ADD_TO_TEAM_DESC: return "Fügt die gewählten Einheiten zu Gruppe %d hinzu und wählt die gesamte Gruppe aus.";
+        case TXT_GAME_SAVED: return "Spiel gespeichert.";
+        case TXT_GAME_AUTO_SAVED: return "Spiel automatisch gespeichert.";
+        case TXT_SCENARIO_DATA_DAMAGED: return "Szenario %s nicht lesbar: Kartendaten beschädigt.";
+        case TXT_CONNECTION_QUALITY_STATUS: return "Ziel für Verbindungsqualität: %s.";
+        case TXT_CONNECTION_QUALITY_RUNG: return "%s (Stufe %u)";
+        default: return nullptr;
+    }
+}
+
+static char const * Spanish_Fallback(int id)
+{
+    switch (id) {
+        case TXT_WDT_DAY: return "Día: %d";
+        case TXT_BIOME_MUTATED: return "Mutado";
+        case TXT_WDT_INVALID_MISSING: return "No válido o ausente";
+        case TXT_WDT_INFO_CORRUPT: return "Los datos de World Domination Tour faltan o están dañados.";
+        case TXT_WDT_NAME_DESC_RANK: return "%s\n%s\nPuesto: %d";
+        case TXT_WDT_CANCEL: return "Cancelar";
+        case TXT_WDT_WEB_PAGE: return "Página web";
+        case TXT_WDT_NAME_RANK: return "%s\nPuesto: %d";
+        case TXT_BAD_MAP_01: return "El anfitrión eligió";
+        case TXT_BAD_MAP_02: return "un mapa modificado.";
+        case TXT_BAD_MAP_03: return "Esto puede darle";
+        case TXT_BAD_MAP_04: return "una ventaja injusta.";
+        case TXT_BAD_MAP_05: return "Sin vista previa.";
+        case TXT_AMOUNT_VERY_FEW: return "Muy pocos";
+        case TXT_AMOUNT_FEW: return "Pocos";
+        case TXT_AMOUNT_MANY: return "Muchos";
+        case TXT_AMOUNT_VERY_MANY: return "Muchísimos";
+        case TXT_AMOUNT_VERY_LOW: return "Muy baja";
+        case TXT_AMOUNT_LOW: return "Baja";
+        case TXT_AMOUNT_HIGH: return "Alta";
+        case TXT_AMOUNT_VERY_HIGH: return "Muy alta";
+        case TXT_AMOUNT_VERY_SCARCE: return "Muy escaso";
+        case TXT_AMOUNT_SCARCE: return "Escaso";
+        case TXT_AMOUNT_ABUNDANT: return "Abundante";
+        case TXT_AMOUNT_VERY_ABUNDANT: return "Muy abundante";
+        case TXT_AMOUNT_VERY_SPARSE: return "Muy dispersa";
+        case TXT_AMOUNT_SPARSE: return "Dispersa";
+        case TXT_AMOUNT_HEAVY: return "Densa";
+        case TXT_AMOUNT_VERY_HEAVY: return "Muy densa";
+        case TXT_WDT_HARV_TRUCE: return "Tregua de cosechadoras";
+        case TXT_WDT_BASES_ON: return "Bases iniciales";
+        case TXT_WDT_BASES_OFF: return "Sin bases iniciales";
+        case TXT_WDT_MCV_REDEPLOY_ON: return "VCM replegable";
+        case TXT_WDT_FOG_OF_WAR: return "Niebla de guerra";
+        case TXT_WDT_BRIDGE_DESTROY_ON: return "Puentes destructibles";
+        case TXT_WDT_BRIDGE_DESTROY_OFF: return "Puentes indestructibles";
+        case TXT_WDT_GOODIES_ON: return "Cajas de bonificación";
+        case TXT_WDT_GOODIES_OFF: return "Sin cajas de bonificación";
+        case TXT_WDT_TIME_OF_DAY_TRANSITIONS: return "Ciclo día y noche";
+        case TXT_WDT_FMT_CLIFFS: return "Acantilados: %s";
+        case TXT_WDT_FMT_ACCESSIBILITY: return "Accesibilidad: %s";
+        case TXT_WDT_FMT_HILLS: return "Colinas: %s";
+        case TXT_WDT_FMT_TIBERIUM: return "Tiberio: %s";
+        case TXT_WDT_FMT_TIBERIUM_FIELDS: return "Campos de tiberio: %s";
+        case TXT_WDT_FMT_WATER: return "Agua: %s";
+        case TXT_WDT_FMT_VEGETATION: return "Vegetación: %s";
+        case TXT_WDT_FMT_CITIES: return "Ciudades: %s";
+        case TXT_WDT_LIFEFORMS: return "Formas de vida de tiberio";
+        case TXT_WDT_VEINHOLES: return "Agujeros de venas";
+        case TXT_WDT_TECHLEVEL: return "Nivel tecnológico %d";
+        case TXT_WDT_STARTING_UNITS: return "%d unidades iniciales";
+        case TXT_WDT_CREDITS: return "%d créditos";
+        case TXT_WDT_MCV_REDEPLOY_OFF: return "VCM no replegable";
+        case TXT_WDT_SHORT_GAME_ON: return "Partida corta";
+        case TXT_WDT_SHORT_GAME_OFF: return "Duración ilimitada";
+        case TXT_WDT_TWO_PLAYER_ONLY: return "Solo dos jugadores";
+        case TXT_WDT_FOUR_PLAYER_ONLY: return "Solo cuatro jugadores";
+        case TXT_WDT_MAP_TINY: return "Mapa diminuto";
+        case TXT_WDT_MAP_SMALL: return "Mapa pequeño";
+        case TXT_WDT_MAP_NARROW: return "Mapa estrecho";
+        case TXT_WDT_MAP_TALL_NARROW: return "Mapa alto y estrecho";
+        case TXT_WDT_MAP_SHORT: return "Mapa bajo";
+        case TXT_WDT_MAP_LARGE: return "Mapa grande";
+        case TXT_WDT_MAP_SHORT_WIDE: return "Mapa bajo y ancho";
+        case TXT_WDT_MAP_HUGE: return "Mapa enorme";
+        case TXT_FETCHING_SQUAD: return "Obteniendo datos del escuadrón";
+        case TXT_FETCHING_LADDER: return "Obteniendo la clasificación";
+        case TXT_WDT_NET_ERR: return "No se pudo conectar al servidor de World Domination Tour o no hay servidores disponibles.";
+        case TXT_NO_FREE_SLOTS: return "No quedan plazas para tu bando.";
+        case TXT_WDT_FRONT_LINE_CHANGED: return "Han cambiado los territorios de World Domination Tour. Trasladando al nuevo frente...";
+        case TXT_FETCHING_WDT: return "Obteniendo datos de World Domination Tour";
+        case TXT_CHOOSE_MAP: return "Elige un mapa";
+        case TXT_WOL_LOGGING_OUT: return "Cerrando sesión en Westwood Online";
+        case TXT_PLAYER_CHANGED_LATENCY: return "%s ha cambiado la velocidad de conexión.";
+        case TXT_PLAYER_CHANGED_SPEED: return "%s ha cambiado la velocidad de juego.";
+        case TXT_WORST_CONNECTION: return "Mala";
+        case TXT_POOR_CONNECTION: return "Deficiente";
+        case TXT_GOOD_CONNECTION: return "Normal";
+        case TXT_BEST_CONNECTION: return "Rápida";
+        case TXT_WARNING_LOCALE_UNKNOWN: return "No has indicado tu ubicación. Acepta para continuar o cancela para volver y elegirla.";
+        case TXT_DELETE_USER: return "¿Quieres quitar a '%s' de la lista de usuarios?";
+        case TXT_ALL_LOCATIONS: return "Todas las ubicaciones";
+        case TXT_TS_PLAYERS: return "Jugadores de Tiberian Sun";
+        case TXT_TS_BATTLECLANS: return "Clanes de Tiberian Sun";
+        case TXT_FS_PLAYERS: return "Jugadores de Firestorm";
+        case TXT_FS_BATTLECLANS: return "Clanes de Firestorm";
+        case TXT_WDT_NOD_PLAYERS: return "Jugadores Nod de WDT";
+        case TXT_WDT_GDI_PLAYERS: return "Jugadores GDI de WDT";
+        case TXT_SELECT_TYPE: return "Seleccionar mismo tipo";
+        case TXT_SELECT_TYPE_DESC: return "Selecciona las unidades visibles de los tipos elegidos. Pulsa dos veces para seleccionar en todo el mapa.";
+        case TXT_FIRESTORM_REQUIRED: return "Necesitas Firestorm para unirte.";
+        case TXT_FIRESTORM_MUST_ENABLE: return "Activa Firestorm para unirte.";
+        case TXT_FIRESTORM_NO_JOIN_TS: return "Desactiva Firestorm para unirte a una partida de Tiberian Sun.";
+        case TXT_SERIALUNKNOWN: return "No se encontró el número de serie. Para jugar en línea, reinstala el juego con un número válido.";
+        case TXT_SKUSERIALMISMATCH: return "El número de serie es de otro producto. Para jugar en línea, reinstala Tiberian Sun con un número válido.";
+        case TXT_WDT_TIBERIUM_RANGE: return "Tiberio muy escaso";
+        case TXT_WDT_TIBERIUM_SCARCE: return "Tiberio escaso";
+        case TXT_WDT_TIBERIUM_ABUNDANT: return "Tiberio abundante";
+        case TXT_WDT_TIBERIUM_VERY_ABUNDANT: return "Tiberio muy abundante";
+        case TXT_WDT_TIBERIUM_FIELDS_RANGE: return "Muy pocos campos de tiberio";
+        case TXT_WDT_TIBERIUM_FIELDS_FEW: return "Pocos campos de tiberio";
+        case TXT_WDT_TIBERIUM_FIELDS_MANY: return "Muchos campos de tiberio";
+        case TXT_WDT_TIBERIUM_FIELDS_NUMEROUS: return "Muchísimos campos de tiberio";
+        case TXT_WDT_ACCESSIBILITY_RANGE: return "Accesibilidad muy baja";
+        case TXT_WDT_ACCESSIBILITY_LOW: return "Accesibilidad baja";
+        case TXT_WDT_ACCESSIBILITY_HIGH: return "Accesibilidad alta";
+        case TXT_WDT_ACCESSIBILITY_VERY_HIGH: return "Accesibilidad muy alta";
+        case TXT_WDT_CLIFFS_RANGE: return "Muy pocos acantilados";
+        case TXT_WDT_CLIFFS_FEW: return "Pocos acantilados";
+        case TXT_WDT_CLIFFS_MANY: return "Muchos acantilados";
+        case TXT_WDT_CLIFFS_NUMEROUS: return "Muchísimos acantilados";
+        case TXT_WDT_HILLS_RANGE: return "Muy pocas colinas";
+        case TXT_WDT_HILLS_FEW: return "Pocas colinas";
+        case TXT_WDT_HILLS_MANY: return "Muchas colinas";
+        case TXT_WDT_HILLS_NUMEROUS: return "Muchísimas colinas";
+        case TXT_WDT_WATER_RANGE: return "Agua muy escasa";
+        case TXT_WDT_WATER_SCARCE: return "Agua escasa";
+        case TXT_WDT_WATER_ABUNDANT: return "Agua abundante";
+        case TXT_WDT_WATER_VERY_ABUNDANT: return "Agua muy abundante";
+        case TXT_WDT_VEGETATION_RANGE: return "Vegetación muy dispersa";
+        case TXT_WDT_VEGETATION_SPARSE: return "Vegetación dispersa";
+        case TXT_WDT_VEGETATION_HEAVY: return "Vegetación densa";
+        case TXT_WDT_VEGETATION_VERY_HEAVY: return "Vegetación muy densa";
+        case TXT_WDT_CITIES_RANGE: return "Muy pocas ciudades";
+        case TXT_WDT_CITIES_FEW: return "Pocas ciudades";
+        case TXT_WDT_CITIES_MANY: return "Muchas ciudades";
+        case TXT_WDT_CITIES_NUMEROUS: return "Muchísimas ciudades";
+        case TXT_MULTI_ENGINEERS: return "Varios ingenieros";
+        case TXT_NORMAL_ENGINEERS: return "Ingenieros normales";
+        case TXT_NEED_PLAYERS_TO_START: return "Se necesitan %d jugadores para empezar.";
+        case TXT_NEED_EQUAL_TEAMS: return "Se necesita el mismo número de jugadores de GDI y Nod para empezar.";
+        case TXT_WDT_NO_ALLIANCE_CHANGE: return "No se pueden cambiar las alianzas en World Domination Tour.";
+        case TXT_UNKNOWN_STATUS: return "Estado desconocido";
+        case TXT_UNKNOWN_PING: return "Latencia desconocida";
+        case TXT_MANUAL_PLACE: return "Colocar edificio";
+        case TXT_MANUAL_PLACE_DESC: return "Permite colocar el edificio terminado que espera en la barra lateral.";
+        case TXT_TO_TEAM: return "Al equipo:";
+        case TXT_TO_OBSERVERS: return "A espectadores:";
+        case TXT_CHAT_TAGGED: return "%s [%s]";
+        case TXT_CHAT_TO_TEAM: return "al equipo";
+        case TXT_CHAT_TO_OBSERVERS: return "a espectadores";
+        case TXT_CHAT_TO_PLAYER: return "a %s";
+        case TXT_CHAT: return "Chat";
+        case TXT_CHAT_TO_ALL: return "Mensaje a todos";
+        case TXT_CHAT_TO_ALL_DESC: return "Escribe un mensaje a todos los jugadores.";
+        case TXT_CHAT_TO_ALLIES: return "Mensaje al equipo";
+        case TXT_CHAT_TO_ALLIES_DESC: return "Escribe a tus aliados o, si eres espectador, a los demás espectadores.";
+        case TXT_AUTOSAVING: return "Guardando...";
+        case TXT_AUTOSAVE_FAILED: return "No se pudo guardar automáticamente.";
+        case TXT_AUTOSAVE_DESCRIPTION: return "Autoguardado %d: %s";
+        case TXT_AUTOSAVE_MULTIPLAYER: return "Multijugador (autoguardado)";
+        case TXT_SAVE_FAILED: return "No se pudo guardar la partida.";
+        case TXT_REPEAT_LAST_BUILDING: return "Repetir edificio";
+        case TXT_REPEAT_LAST_BUILDING_DESC: return "Vuelve a construir el último edificio si sigue en la barra lateral.";
+        case TXT_REPEAT_LAST_INFANTRY: return "Repetir infantería";
+        case TXT_REPEAT_LAST_INFANTRY_DESC: return "Vuelve a entrenar la última unidad de infantería si sigue en la barra lateral.";
+        case TXT_REPEAT_LAST_UNIT: return "Repetir vehículo";
+        case TXT_REPEAT_LAST_UNIT_DESC: return "Vuelve a fabricar el último vehículo si sigue en la barra lateral.";
+        case TXT_REPEAT_LAST_AIRCRAFT: return "Repetir aeronave";
+        case TXT_REPEAT_LAST_AIRCRAFT_DESC: return "Vuelve a fabricar la última aeronave si sigue en la barra lateral.";
+        case TXT_SCROLL_NE: return "Desplazar al noreste";
+        case TXT_SCROLL_NE_DESC: return "Desplaza el mapa táctico al noreste.";
+        case TXT_SCROLL_SE: return "Desplazar al sureste";
+        case TXT_SCROLL_SE_DESC: return "Desplaza el mapa táctico al sureste.";
+        case TXT_SCROLL_SW: return "Desplazar al suroeste";
+        case TXT_SCROLL_SW_DESC: return "Desplaza el mapa táctico al suroeste.";
+        case TXT_SCROLL_NW: return "Desplazar al noroeste";
+        case TXT_SCROLL_NW_DESC: return "Desplaza el mapa táctico al noroeste.";
+        case TXT_JUMP_CAMERA_W: return "Cámara al oeste";
+        case TXT_JUMP_CAMERA_W_DESC: return "Lleva la cámara al borde oeste del mapa.";
+        case TXT_JUMP_CAMERA_E: return "Cámara al este";
+        case TXT_JUMP_CAMERA_E_DESC: return "Lleva la cámara al borde este del mapa.";
+        case TXT_JUMP_CAMERA_N: return "Cámara al norte";
+        case TXT_JUMP_CAMERA_N_DESC: return "Lleva la cámara al borde norte del mapa.";
+        case TXT_JUMP_CAMERA_S: return "Cámara al sur";
+        case TXT_JUMP_CAMERA_S_DESC: return "Lleva la cámara al borde sur del mapa.";
+        case TXT_PREV_THEME: return "Música: pista anterior";
+        case TXT_PREV_THEME_DESC: return "Reproduce la pista anterior.";
+        case TXT_NEXT_THEME: return "Música: pista siguiente";
+        case TXT_NEXT_THEME_DESC: return "Reproduce la pista siguiente.";
+        case TXT_NOW_PLAYING: return "Suena: %s";
+        case TXT_VETERANCY_FILTER: return "Filtro de rango";
+        case TXT_VETERANCY_FILTER_DESC: return "Selecciona solo las unidades de mayor rango. Pulsa de nuevo para cambiar de rango.";
+        case TXT_VETERANCY_FILTER_ADD: return "Añadir rango inferior";
+        case TXT_VETERANCY_FILTER_ADD_DESC: return "Añade las unidades del siguiente rango inferior a la selección.";
+        case TXT_HEALTH_FILTER: return "Filtro de salud";
+        case TXT_HEALTH_FILTER_DESC: return "Selecciona solo las unidades más dañadas. Pulsa de nuevo para cambiar de nivel de salud.";
+        case TXT_HEALTH_FILTER_ADD: return "Ampliar filtro de salud";
+        case TXT_HEALTH_FILTER_ADD_DESC: return "Añade las unidades del siguiente nivel superior de salud.";
+        case TXT_SELECT_ONE_LESS: return "Seleccionar una menos";
+        case TXT_SELECT_ONE_LESS_DESC: return "Quita la última unidad de la selección.";
+        case TXT_QUICK_SAVE: return "Guardado rápido";
+        case TXT_QUICK_SAVE_DESC: return "Guarda la partida en la ranura de guardado rápido.";
+        case TXT_QUICK_LOAD: return "Carga rápida";
+        case TXT_QUICK_LOAD_DESC: return "Carga la partida del guardado rápido.";
+        case TXT_QUICKSAVE_DESCRIPTION: return "Guardado rápido: %s";
+        case TXT_NO_QUICKSAVE: return "No hay guardado rápido.";
+        case TXT_MOVIE_SKIP_ONE: return "%s quiere saltar el vídeo.";
+        case TXT_MOVIE_SKIP_SELF: return "Quieres saltar el vídeo.";
+        case TXT_MOVIE_SKIP_MANY: return "%d jugadores quieren saltar el vídeo.";
+        case TXT_MOVIE_SKIP_AGREE: return "Pulsa ESC para aceptar. (%d/%d)";
+        case TXT_MOVIE_SKIP_WAIT: return "Esperando a los demás... (%d/%d)";
+        case TXT_SYNC_STATUS_OUT: return "Desincronizado";
+        case TXT_SYNC_STATUS_LEFT: return "Abandonó";
+        case TXT_LOADING_IN_SECONDS: return "Cargando en %d segundos...";
+        case TXT_LOADING_IN_SECOND: return "Cargando en 1 segundo...";
+        case TXT_LOADING_SAVED_GAME: return "Cargando partida guardada...";
+        case TXT_CHAT_HINT: return "Escribe aquí...";
+        case TXT_DIFFICULTY_LEVEL: return "Dificultad: %s";
+        case TXT_ADD_TO_TEAM: return "Añadir al grupo %2d";
+        case TXT_ADD_TO_TEAM_DESC: return "Añade las unidades seleccionadas al grupo %d y selecciona todo el grupo.";
+        case TXT_GAME_SAVED: return "Partida guardada.";
+        case TXT_GAME_AUTO_SAVED: return "Partida guardada automáticamente.";
+        case TXT_SCENARIO_DATA_DAMAGED: return "No se puede leer el escenario %s: el mapa está dañado.";
+        case TXT_CONNECTION_QUALITY_STATUS: return "Calidad de conexión deseada: %s.";
+        case TXT_CONNECTION_QUALITY_RUNG: return "%s (nivel %u)";
+        default: return nullptr;
+    }
+}
+
+static char const * French_Fallback(int id)
+{
+    switch (id) {
+        case TXT_NO_COMP_ENABLE_RESPONSE: return "Le modem ne répond pas à la commande de compression. Vérifiez les paramètres Windows.";
+        case TXT_NO_EC_ENABLE_RESPONSE: return "Le modem ne répond pas à la commande de correction des erreurs. Vérifiez les paramètres Windows.";
+        case TXT_WDT_INFO_CORRUPT: return "Les données du World Domination Tour sont absentes ou endommagées.";
+        case TXT_BAD_MAP_01: return "L'hôte a choisi";
+        case TXT_BAD_MAP_02: return "une carte modifiée.";
+        case TXT_BAD_MAP_03: return "Cela peut lui donner";
+        case TXT_BAD_MAP_04: return "un avantage injuste.";
+        case TXT_BAD_MAP_05: return "Aucun aperçu disponible.";
+        case TXT_MANUAL_PLACE: return "Placer le bâtiment";
+        case TXT_MANUAL_PLACE_DESC: return "Permet de placer le bâtiment terminé en attente dans la barre latérale.";
+        case TXT_TO_TEAM: return "À l'équipe :";
+        case TXT_TO_OBSERVERS: return "Aux spectateurs :";
+        case TXT_CHAT_TAGGED: return "%s [%s]";
+        case TXT_CHAT_TO_TEAM: return "à l'équipe";
+        case TXT_CHAT_TO_OBSERVERS: return "aux spectateurs";
+        case TXT_CHAT_TO_PLAYER: return "à %s";
+        case TXT_CHAT: return "Chat";
+        case TXT_CHAT_TO_ALL: return "Message à tous";
+        case TXT_CHAT_TO_ALL_DESC: return "Écrit un message à tous les joueurs.";
+        case TXT_CHAT_TO_ALLIES: return "Message à l'équipe";
+        case TXT_CHAT_TO_ALLIES_DESC: return "Écrit aux alliés ou, en mode spectateur, aux autres spectateurs.";
+        case TXT_AUTOSAVING: return "Sauvegarde auto...";
+        case TXT_AUTOSAVE_FAILED: return "Échec de la sauvegarde automatique.";
+        case TXT_AUTOSAVE_DESCRIPTION: return "Sauvegarde auto %d : %s";
+        case TXT_AUTOSAVE_MULTIPLAYER: return "Multijoueur (sauv. auto)";
+        case TXT_SAVE_FAILED: return "Échec de la sauvegarde.";
+        case TXT_REPEAT_LAST_BUILDING: return "Reconstruire le bâtiment";
+        case TXT_REPEAT_LAST_BUILDING_DESC: return "Reconstruit le dernier bâtiment s'il figure encore dans la barre latérale.";
+        case TXT_REPEAT_LAST_INFANTRY: return "Reformer un fantassin";
+        case TXT_REPEAT_LAST_INFANTRY_DESC: return "Forme le même fantassin s'il figure encore dans la barre latérale.";
+        case TXT_REPEAT_LAST_UNIT: return "Reproduire le véhicule";
+        case TXT_REPEAT_LAST_UNIT_DESC: return "Produit le dernier véhicule s'il figure encore dans la barre latérale.";
+        case TXT_REPEAT_LAST_AIRCRAFT: return "Reproduire l'aéronef";
+        case TXT_REPEAT_LAST_AIRCRAFT_DESC: return "Produit le dernier aéronef s'il figure encore dans la barre latérale.";
+        case TXT_SCROLL_NE: return "Vers le nord-est";
+        case TXT_SCROLL_NE_DESC: return "Fait défiler la carte vers le nord-est.";
+        case TXT_SCROLL_SE: return "Vers le sud-est";
+        case TXT_SCROLL_SE_DESC: return "Fait défiler la carte vers le sud-est.";
+        case TXT_SCROLL_SW: return "Vers le sud-ouest";
+        case TXT_SCROLL_SW_DESC: return "Fait défiler la carte vers le sud-ouest.";
+        case TXT_SCROLL_NW: return "Vers le nord-ouest";
+        case TXT_SCROLL_NW_DESC: return "Fait défiler la carte vers le nord-ouest.";
+        case TXT_JUMP_CAMERA_W: return "Caméra à l'ouest";
+        case TXT_JUMP_CAMERA_W_DESC: return "Place la caméra au bord ouest de la carte.";
+        case TXT_JUMP_CAMERA_E: return "Caméra à l'est";
+        case TXT_JUMP_CAMERA_E_DESC: return "Place la caméra au bord est de la carte.";
+        case TXT_JUMP_CAMERA_N: return "Caméra au nord";
+        case TXT_JUMP_CAMERA_N_DESC: return "Place la caméra au bord nord de la carte.";
+        case TXT_JUMP_CAMERA_S: return "Caméra au sud";
+        case TXT_JUMP_CAMERA_S_DESC: return "Place la caméra au bord sud de la carte.";
+        case TXT_PREV_THEME: return "Musique : piste précédente";
+        case TXT_PREV_THEME_DESC: return "Lit la piste précédente.";
+        case TXT_NEXT_THEME: return "Musique : piste suivante";
+        case TXT_NEXT_THEME_DESC: return "Lit la piste suivante.";
+        case TXT_NOW_PLAYING: return "En lecture : %s";
+        case TXT_VETERANCY_FILTER: return "Filtre de grade";
+        case TXT_VETERANCY_FILTER_DESC: return "Garde les unités du grade le plus élevé. Appuyez à nouveau pour changer de grade.";
+        case TXT_VETERANCY_FILTER_ADD: return "Ajouter le grade inférieur";
+        case TXT_VETERANCY_FILTER_ADD_DESC: return "Ajoute les unités du grade immédiatement inférieur.";
+        case TXT_HEALTH_FILTER: return "Filtre de santé";
+        case TXT_HEALTH_FILTER_DESC: return "Garde les unités les plus endommagées. Appuyez à nouveau pour changer de niveau de santé.";
+        case TXT_HEALTH_FILTER_ADD: return "Élargir le filtre de santé";
+        case TXT_HEALTH_FILTER_ADD_DESC: return "Ajoute les unités du niveau de santé immédiatement supérieur.";
+        case TXT_SELECT_ONE_LESS: return "Sélectionner une de moins";
+        case TXT_SELECT_ONE_LESS_DESC: return "Retire la dernière unité de la sélection.";
+        case TXT_QUICK_SAVE: return "Sauvegarde rapide";
+        case TXT_QUICK_SAVE_DESC: return "Enregistre la partie dans la sauvegarde rapide.";
+        case TXT_QUICK_LOAD: return "Chargement rapide";
+        case TXT_QUICK_LOAD_DESC: return "Charge la sauvegarde rapide.";
+        case TXT_QUICKSAVE_DESCRIPTION: return "Sauvegarde rapide : %s";
+        case TXT_NO_QUICKSAVE: return "Aucune sauvegarde rapide.";
+        case TXT_MOVIE_SKIP_ONE: return "%s veut passer la vidéo.";
+        case TXT_MOVIE_SKIP_SELF: return "Vous voulez passer la vidéo.";
+        case TXT_MOVIE_SKIP_MANY: return "%d joueurs veulent passer la vidéo.";
+        case TXT_MOVIE_SKIP_AGREE: return "ESC pour accepter. (%d/%d)";
+        case TXT_MOVIE_SKIP_WAIT: return "Attente des autres joueurs... (%d/%d)";
+        case TXT_SYNC_STATUS_OUT: return "Désynchronisé";
+        case TXT_SYNC_STATUS_LEFT: return "Parti";
+        case TXT_LOADING_IN_SECONDS: return "Chargement dans %d secondes...";
+        case TXT_LOADING_IN_SECOND: return "Chargement dans 1 seconde...";
+        case TXT_LOADING_SAVED_GAME: return "Chargement de la partie...";
+        case TXT_CHAT_HINT: return "Écrivez ici...";
+        case TXT_DIFFICULTY_LEVEL: return "Difficulté : %s";
+        case TXT_ADD_TO_TEAM: return "Ajouter au groupe %2d";
+        case TXT_ADD_TO_TEAM_DESC: return "Ajoute les unités sélectionnées au groupe %d et sélectionne tout le groupe.";
+        case TXT_GAME_SAVED: return "Partie sauvegardée.";
+        case TXT_GAME_AUTO_SAVED: return "Sauvegarde automatique effectuée.";
+        case TXT_SCENARIO_DATA_DAMAGED: return "Lecture du scénario %s impossible : carte endommagée.";
+        case TXT_CONNECTION_QUALITY_STATUS: return "Qualité de connexion visée : %s.";
+        case TXT_CONNECTION_QUALITY_RUNG: return "%s (palier %u)";
+        default: return nullptr;
+    }
+}
+
+bool Android_French_Game(void)
+{
+    return AndroidLanguageCode == 12;
+}
+
+// Some English entries in the Spanish pack differ from the engine wording.
+static bool Spanish_English_Variant(int id, std::string const & text)
+{
+    switch (id) {
+        case TXT_WDT_DAY: return text == "     Day : %d";
+        case TXT_WDT_INVALID_MISSING: return text == "Missing/Invalid";
+        case TXT_SELECT_TYPE_DESC: return text == "Selects all units of the same type as currently selected.";
+        case TXT_WDT_TIBERIUM_FIELDS_NUMEROUS: return text == "Very Many Tiberium Fields";
+        case TXT_WDT_CLIFFS_NUMEROUS: return text == "Very Many Cliffs";
+        case TXT_WDT_HILLS_NUMEROUS: return text == "Very Many Hills";
+        case TXT_WDT_CITIES_NUMEROUS: return text == "Very Many Cities";
+        default: return false;
+    }
+}
+
 char const * Android_Fetch_String(int id)
 {
     char const * english = Android_English_String(id);
     auto const & strings = Android_Language_Strings();
     auto found = strings.find(id);
-    if (found != strings.end() && Compatible_Language_Format(english, found->second)) return found->second.c_str();
+    char const * fallback = nullptr;
+    switch (AndroidLanguageCode) {
+        case 7: fallback = German_Fallback(id); break;
+        case 10: fallback = Spanish_Fallback(id); break;
+        case 12: fallback = French_Fallback(id); break;
+    }
+    if (found != strings.end() && Compatible_Language_Format(english, found->second)) {
+        auto const & text = found->second;
+        if (fallback && (text.empty() || text == english ||
+                (AndroidLanguageCode == 10 && Spanish_English_Variant(id, text)))) return fallback;
+        return text.c_str();
+    }
+    if (fallback) return fallback;
     return english;
 }
 

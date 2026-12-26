@@ -3413,7 +3413,7 @@ void Do_Random_Map(HWND dialog, bool (*callback)())
 	memset(name, 0, sizeof(name));
 	strncpy(name, "rmcache\\", sizeof(name));
 	strncat(name, digest, sizeof(name));
-	delete digest;
+	delete[] digest;
 	strncat(name, ".mmp", sizeof(name));
 	DebugString("Cache filename is %s\n", name);
 	CCFileClass cfile(name);
@@ -4414,8 +4414,7 @@ bool MapSeedClass::Save_File(const char * file_name, const char * descr)
 		ini.Put_Bool("RandomMap", "UseIonStorms", UseIonStorms);
 		ini.Put_Bool("RandomMap", "UseBlueTiberium", UseBlueTiberium);
 		ini.Put_Bool("RandomMap", "UseTransitions", UseTransitions);
-		ini.Save(file);
-		return(true);
+		return(ini.Save(file) > 0);
 	}
 	return(false);
 }
@@ -5307,7 +5306,7 @@ void MapGeneratorClass::Init_Map(bool full_init)
 
 	if (RMGCallback != NULL) RMGCallback();
 
-	delete RMGCellData;
+	delete[] RMGCellData;
 
 	RMGCellData = new MapRegionClass::CellData[MapCellStride * MapCellStride];
 
@@ -10825,7 +10824,7 @@ DirtRoadTile::DirtRoadTile()// :
 /// </summary>
 DirtRoadTile::~DirtRoadTile(void)
 {
-	delete Links;
+	delete[] Links;
 	Links = NULL;
 }
 

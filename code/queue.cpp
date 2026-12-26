@@ -73,6 +73,9 @@
  *   Check_Mirror -- Checks mirror memory                                  *
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
+#ifdef __ANDROID__
+#include "android_lan_game.h"
+#endif
 #include "always.h"
 #ifdef __ANDROID__
 #include <android/log.h>
@@ -866,7 +869,7 @@ static void Queue_AI_Multiplayer(void)
 	}
 
 	int const timing_master = Session.Master_Player_ID();
-	if (Session.CommProtocol == COMM_PROTOCOL_MULTI_E_COMP && PlayerPtr != NULL && PlayerPtr->HeapID == timing_master
+	if (Session.CommProtocol == COMM_PROTOCOL_MULTI_E_COMP && PlayerPtr != NULL && Session.Local_Network_Player_ID() == timing_master
 		&& Frame > 0 && NetTiming::Evaluation_Is_Due(network_timing_frame)) {
 		Generate_Real_Timing_Event();
 	}
@@ -1222,6 +1225,22 @@ static RetcodeType Wait_For_Players(int first_time, ConnManClass *net,
 
 	while (1) {
 		Keyboard->Check();
+#ifdef __ANDROID__
+		if (Android_LAN_Active()) {
+			Android_LAN_Service();
+			auto const result = Android_LAN_Wait_For_Commander();
+			if (result == AndroidCommanderReturn::Ended) {
+				if (reconnect_dlg) Close_Reconnect_Dialog();
+				return RC_CANCEL;
+			}
+			if (result == AndroidCommanderReturn::Resumed) {
+				if (reconnect_dlg) Close_Reconnect_Dialog();
+				reconnect_dlg = 0;
+				dialog_timer = dialog_time;
+				timeout_timer = timeout;
+			}
+		}
+#endif
 
 		// A load every machine agreed on ends the wait; the main loop performs it.
 		if (SaveManager.Multiplayer_Load_Is_Pending()) {
@@ -1510,7 +1529,7 @@ static void Generate_Real_Timing_Event(void)
 
 	unsigned int const frame = static_cast<unsigned int>(Frame);
 	int const master_id = Session.Master_Player_ID();
-	if (PlayerPtr == NULL || PlayerPtr->HeapID != master_id) {
+	if (PlayerPtr == NULL || Session.Local_Network_Player_ID() != master_id) {
 		return;
 	}
 	Session.Prepare_Network_Timing_Master(master_id, frame);
@@ -1518,7 +1537,11 @@ static void Generate_Real_Timing_Event(void)
 	NetTiming::TimingCensus const census = Session.Network_Timing_Census(frame);
 	unsigned int const desired_frame_rate = NetTiming::Select_Desired_Frame_Rate(census,
 		static_cast<unsigned int>(std::clamp(Session.DesiredFrameRate, 1, 60)), static_cast<unsigned int>(Game_Speed_Frame_Rate()));
-	NetTiming::TimingEvaluation const evaluation = Session.Evaluate_Network_Timing(census, desired_frame_rate, frame);
+	auto timing_census = census;
+#ifdef __ANDROID__
+	if (Android_LAN_Uses_Relay()) timing_census = NetTiming::With_Relay_Jitter_Reserve(census);
+#endif
+	NetTiming::TimingEvaluation const evaluation = Session.Evaluate_Network_Timing(timing_census, desired_frame_rate, frame);
 	if (evaluation.Evaluated) {
 		DebugString("Network timing evaluation at frame %u: %u of %u reports fresh, worst process %u ms, RTT %u ms%s, wait %u ms, %u fps -> %s %u/%u\n",
 			frame, census.FreshProcessReports, census.ActivePlayers, (unsigned int)census.WorstProcessMilliseconds, (unsigned int)census.WorstRoundTrip,
@@ -1754,7 +1777,7 @@ static void Send_FrameSync(ConnManClass *net, int cmd_count)
 	else {
 		packet.Frame = Frame + Session.MaxAhead;
 	}
-	packet.ID = PlayerPtr->HeapID;
+	packet.ID = Session.Local_Network_Player_ID();
 	packet.Data.FrameInfo.CRC = ScenarioCRC;
 	packet.Data.FrameInfo.CommandCount = cmd_count;
 	packet.Data.FrameInfo.Delay = Session.MaxAhead;
@@ -2881,7 +2904,7 @@ static int Build_Send_Packet(void *buf, int bufsize, int frame_delay,
 	//........................................................................
 	// Fill in the rest of the event
 	//........................................................................
-	finfo->ID = PlayerPtr->HeapID;
+	finfo->ID = Session.Local_Network_Player_ID();
 	finfo->Data.FrameInfo.CRC = GameCRC;
 	finfo->Data.FrameInfo.CommandCount = num_cmds;
 	finfo->Data.FrameInfo.Delay = frame_delay;
@@ -2990,7 +3013,7 @@ int Add_Uncompressed_Events(void *buf, int bufsize, int frame_delay,
 		//.....................................................................
 		// Set the event's ID
 		//.....................................................................
-		OutList.front().ID = PlayerPtr->HeapID;
+		OutList.front().ID = Session.Local_Network_Player_ID();
 
 		//.....................................................................
 		// Transfer the event in OutList to DoList, un-queue the OutList event.
@@ -3216,7 +3239,7 @@ int Add_Compressed_Events(void *buf, int bufsize, int frame_delay,
 		//.....................................................................
 		// Set the event's ID
 		//.....................................................................
-		OutList.front().ID = PlayerPtr->HeapID;
+		OutList.front().ID = Session.Local_Network_Player_ID();
 
 		//.....................................................................
 		// Transfer the event in OutList to DoList, un-queue the OutList event.
@@ -3607,7 +3630,7 @@ static int Execute_DoList(int max_houses, HousesType base_house,
 						}
 					}
 
-					if (DoList[j].ID == PlayerPtr->HeapID) {
+					if (DoList[j].ID == Session.Local_Network_Player_ID()) {
 						Sync_Record_Event(DoList[j], SYNC_EVENT_EXECUTED);
 						DoList[j].Execute();
 					} else if (DoList[j].Type==EventClass::EXIT) {
@@ -3984,6 +4007,12 @@ static void Compute_Game_CRC(void)
 	//	A random #
 	//------------------------------------------------------------------------
 	Add_CRC(&GameCRC, Scen->RandomNumber);
+	if ((Session.Type == GAME_IPX || Session.Type == GAME_INTERNET) && (Frame < 16 || Frame % 32 == 0)) {
+		DebugString("NET_STATE frame=%d crc=%08x infantry=%d units=%d buildings=%d logic=%d rng=%d/%d\n",
+			Frame, GameCRC, Infantry.Count(), Units.Count(), Buildings.Count(), Logic.Count(),
+			Scen->RandomNumber.Index_1(), Scen->RandomNumber.Index_2());
+	}
+
 
 }	/* end of Compute_Game_CRC */
 

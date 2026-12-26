@@ -113,7 +113,7 @@ RadarEventClass::RadarEventClass(RadarEventType type, Cell cell):
 	IsRotating(true),
 	IsVisible(true)
 {
-	Offset = Map.Cell_To_Radar_Pixel(cell).TopLeft - Map.RadarRect.TopLeft;
+	Offset = Map.Cell_To_Radar_Pixel(cell).Top_Left() - Map.RadarRect.Top_Left();
 	Radius = std::max(Offset.X, std::max(Offset.Y, std::max(Map.RadarRect.Width - Offset.X, Map.RadarRect.Height - Offset.Y)));
 	LastRadarEventCell = cell;
 	RadarEvents.Add(this);
@@ -220,10 +220,13 @@ void RadarEventClass::Draw(void)
 	Point2D event_rect[4];
 	int i;
 
+	if (!Map.RadarSurface) return;
 	Get_Event_Rect(event_rect);
 
-	for (i = 0; i < ARRAY_SIZE(event_rect); i++) {
-		event_rect[i] += Offset;
+	// The radar may have been initialised or resized since this event was created.
+	Point2D const center = Map.Cell_To_Radar_Pixel(Location).Top_Left() - Map.RadarRect.Top_Left();
+	for (auto & point : event_rect) {
+		point += center;
 	}
 
 	float color_factor = ColorFactor;
@@ -232,7 +235,7 @@ void RadarEventClass::Draw(void)
 	int dx = abs(event_rect[0].X - event_rect[1].X);
 	int maxdist = std::max(dx, dy);
 
-	float rate = (Radius * 2) * M_SQRT_2 / (float)maxdist * ColorSpeed;
+	float rate = (Radius * 2) * M_SQRT_2 / std::max(1, maxdist) * ColorSpeed;
 
 	RGBClass color1 = Get_Max_Color();
 	RGBClass color2 = Get_Min_Color();
@@ -251,7 +254,7 @@ void RadarEventClass::Draw(void)
 #endif
 	) {
 		for (i = 0; i < ARRAY_SIZE(event_rect); i++) {
-			Map.LastDrawRect = Intersect(Union(Map.LastDrawRect, Rect(event_rect[i].X, event_rect[i].Y, 1, 1) + Map.RadarRect.TopLeft), Map.RadarRect);
+			Map.LastDrawRect = Intersect(Union(Map.LastDrawRect, Rect(event_rect[i].X, event_rect[i].Y, 1, 1) + Map.RadarRect.Top_Left()), Map.RadarRect);
 		}
 	}
 }
@@ -317,10 +320,13 @@ void RadarEventClass::Plot(void)
 	Point2D event_rect[4];
 	int i;
 
+	if (!Map.RadarSurface) return;
 	Get_Event_Rect(event_rect);
 
-	for (i = 0; i < ARRAY_SIZE(event_rect); i++) {
-		event_rect[i] += Offset;
+	// The radar may have been initialised or resized since this event was created.
+	Point2D const center = Map.Cell_To_Radar_Pixel(Location).Top_Left() - Map.RadarRect.Top_Left();
+	for (auto & point : event_rect) {
+		point += center;
 	}
 
 	for (i = 0; i < ARRAY_SIZE(event_rect); i++) {
@@ -337,7 +343,7 @@ void RadarEventClass::Plot(void)
 #endif
 	) {
 		for (i = 0; i < ARRAY_SIZE(event_rect); i++) {
-			Map.LastDrawRect = Intersect(Union(Map.LastDrawRect, Rect(event_rect[i].X, event_rect[i].Y, 1, 1) + Map.RadarRect.TopLeft), Map.RadarRect);
+			Map.LastDrawRect = Intersect(Union(Map.LastDrawRect, Rect(event_rect[i].X, event_rect[i].Y, 1, 1) + Map.RadarRect.Top_Left()), Map.RadarRect);
 		}
 	}
 }

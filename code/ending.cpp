@@ -139,7 +139,7 @@ void Nod_Ending(void)
 		}
 	}
 	if (mouseshown) Hide_Mouse();
-	delete satpic;
+	delete[] satpic;
 
 /* get rid of all the animating objects */
 	for (int i = 0; i < MAXSCOREOBJS; i++) if (ScoreObjs[i]) {

@@ -32,6 +32,7 @@
 
 #pragma once
 
+#include <string>
 #include "control.h"
 #include "gadget.h"
 #include "power.h"
@@ -114,6 +115,7 @@ class SidebarClass : public PowerClass
 		virtual void Draw_It(bool complete) override;
 		virtual void Reposition_Sidebar(void) override;
 		virtual char const * Help_Text(int id) override;
+		std::string Information_Text(int id);
 
 		void Zoom_Mode_Control(void);
 		bool Abandon_Production(RTTIType type, FactoryClass * factory);
@@ -163,6 +165,7 @@ class SidebarClass : public PowerClass
 				bool Page(bool up);
 				bool AI(KeyNumType & input, Point2D const & xy);
 				char const * Help_Text(int id);
+				std::string Information_Text(int id);
 				void Draw_It(bool complete);
 				void One_Time(int id);
 				void Init_Clear(void);

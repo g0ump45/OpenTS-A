@@ -557,7 +557,7 @@ void TeamClass::AI(void)
 	**	If there are no members of the team and the team has reached
 	**	full strength at one time, then delete the team.
 	*/
-	if (Member == NULL && (IsHasBeen || Session.Type != GAME_NORMAL && Frame - CreationFrame > Rule->DissolveUnfilledTeamDelay)) {
+	if (Member == NULL && (IsHasBeen || !Session.Uses_Campaign_Rules() && Frame - CreationFrame > Rule->DissolveUnfilledTeamDelay)) {
 
 		/*
 		**	If this team had no members (i.e., the team object wasn't terminated by some

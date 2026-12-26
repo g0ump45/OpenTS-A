@@ -11,30 +11,32 @@ import java.util.*;
 import javax.net.ssl.HttpsURLConnection;
 
 public class HostAddressActivity extends Activity {
+    private MultiplayerText words;
     private TextView publicAddress, localAddresses;
     private Button refresh, copy;
     private String address;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        words = new MultiplayerText(this);
         ScrollView scroll = new ScrollView(this);
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
         layout.setPadding(32, 24, 32, 24);
         layout.setBackgroundColor(0xff101a12);
         scroll.addView(layout);
-        text(layout, "Host IP address", 24);
+        text(layout, words.get("Host IP address"), 24);
         publicAddress = text(layout, "", 22);
-        text(layout, "Give the public IPv4 address to the internet player. Lookup uses api.ipify.org over HTTPS. A VPN can change the address shown; this is not a port-reachability test.", 16);
-        copy = button(layout, "Copy public IP", () -> {
+        text(layout, words.get("Give the public IPv4 address to the internet player. Lookup uses api.ipify.org over HTTPS. A VPN can change the address shown; this is not a port-reachability test."), 16);
+        copy = button(layout, words.get("Copy public IP"), () -> {
             if (address == null) return;
-            ((ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Host IPv4", address));
-            Toast.makeText(this, "IP address copied", Toast.LENGTH_SHORT).show();
+            ((ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText(words.get("Host IPv4"), address));
+            Toast.makeText(this, words.get("IP address copied"), Toast.LENGTH_SHORT).show();
         });
-        refresh = button(layout, "Refresh addresses", this::lookup);
+        refresh = button(layout, words.get("Refresh addresses"), this::lookup);
         localAddresses = text(layout, "", 18);
-        text(layout, "Router setup: forward UDP 49152 and 49153 to the host phone. The guest also needs UDP 49153 forwarded. Local addresses below are for LAN/router setup, not internet joining.", 16);
-        button(layout, "Back to lobby", this::finish);
+        text(layout, words.get("Router setup: forward UDP 49152 and 49153 to the host phone. The guest also needs UDP 49153 forwarded. Local addresses below are for LAN/router setup, not internet joining."), 16);
+        button(layout, words.get("Back to lobby"), this::finish);
         setContentView(scroll);
         lookup();
     }
@@ -53,10 +55,10 @@ public class HostAddressActivity extends Activity {
 
     private void lookup() {
         address = null; copy.setEnabled(false); refresh.setEnabled(false);
-        publicAddress.setText("Public IPv4: checking...");
-        localAddresses.setText("Local IPv4 addresses: checking...");
+        publicAddress.setText(words.get("Public IPv4: checking..."));
+        localAddresses.setText(words.get("Local IPv4 addresses: checking..."));
         new Thread(() -> {
-            StringBuilder local = new StringBuilder("Local IPv4 addresses:\n");
+            StringBuilder local = new StringBuilder(words.get("Local IPv4 addresses:\n"));
             try {
                 Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
                 while (interfaces != null && interfaces.hasMoreElements()) {
@@ -66,7 +68,7 @@ public class HostAddressActivity extends Activity {
                         if (ip instanceof Inet4Address && !ip.isLoopbackAddress())
                             local.append(item.getName()).append(": ").append(ip.getHostAddress()).append('\n');
                 }
-            } catch (Exception e) { local.append("Unavailable\n"); }
+            } catch (Exception e) { local.append(words.get("Unavailable\n")); }
             String localText = local.toString();
             runOnUiThread(() -> { if (!isFinishing() && !isDestroyed()) localAddresses.setText(localText); });
             String result = null;
@@ -99,7 +101,7 @@ public class HostAddressActivity extends Activity {
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
                 address = found;
-                publicAddress.setText(found == null ? "Public IPv4 unavailable. Check internet access and retry, or read the WAN address in your router settings." : "Public IPv4: " + found);
+                publicAddress.setText(found == null ? words.get("Public IPv4 unavailable. Check internet access and retry, or read the WAN address in your router settings.") : words.get("Public IPv4: ") + found);
                 copy.setEnabled(found != null); refresh.setEnabled(true);
             });
         }, "OpenTS-host-address").start();

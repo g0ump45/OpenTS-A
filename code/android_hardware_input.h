@@ -8,7 +8,7 @@ inline int virtual_key(int key) {
     if (key >= AKEYCODE_F1 && key <= AKEYCODE_F12) return 0x70 + key - AKEYCODE_F1;
     if (key >= AKEYCODE_NUMPAD_0 && key <= AKEYCODE_NUMPAD_9) return 0x60 + key - AKEYCODE_NUMPAD_0;
     switch (key) {
-        case AKEYCODE_ESCAPE: return 0x1b;
+        case AKEYCODE_BACK: case AKEYCODE_ESCAPE: return 0x1b;
         case AKEYCODE_ENTER: case AKEYCODE_NUMPAD_ENTER: return 0x0d;
         case AKEYCODE_DEL: return 0x08;
         case AKEYCODE_FORWARD_DEL: return 0x2e;

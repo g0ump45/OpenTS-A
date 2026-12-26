@@ -48,6 +48,7 @@
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 #include "always.h"
+#include "android_lan_game.h"
 
 #include "factory.h"
 
@@ -123,6 +124,9 @@ FactoryClass::FactoryClass(void) :
  *=============================================================================================*/
 FactoryClass::~FactoryClass(void)
 {
+#ifdef __ANDROID__
+	Android_LAN_Forget_Production_Queue(this);
+#endif
 	Detach_This_From_All(this, true);
 
 	Factories.Delete(this);
@@ -701,6 +705,10 @@ void FactoryClass::Detach(AbstractClass const * target, bool all)
 /// </summary>
 void FactoryClass::Resume_Queue(void)
 {
+#ifdef __ANDROID__
+	int const owner = Android_LAN_Production_Owner(this);
+	AndroidProductionScope productionScope(owner >= 0 ? owner : -2);
+#endif
 	if (QueuedObjects.Count()) {
 		if (Object == NULL && (!Fetch_Rate() || IsSuspended)) {
 			const TechnoTypeClass *object = QueuedObjects[0];

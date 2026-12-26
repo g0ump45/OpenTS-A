@@ -43,6 +43,7 @@
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 #include "always.h"
+#include "android_lan_game.h"
 #ifdef __ANDROID__
 #include <android/log.h>
 #endif
@@ -696,15 +697,27 @@ void EventClass::Execute(void)
 	}
 
 	HouseClass * house = Houses[ID];
+#ifdef __ANDROID__
+	bool const production = Type == PLACE || Type == PRODUCE || Type == SUSPEND || Type == ABANDON;
+	AndroidProductionScope productionScope(production && Android_LAN_Is_Commander_Seat(ID) ? ID : -1);
+#endif
 	if (Session.Type == GAME_IPX || Session.Type == GAME_INTERNET) {
 		bool requires_ownership = false;
 		TechnoClass * subject = Event_Subject(*this, requires_ownership);
+		if (requires_ownership || Type == PRODUCE || Type == PLACE || Type == SUSPEND
+			|| Type == ABANDON || Type == SPECIAL_PLACE || Type == SELLCELL) {
+			house = Houses[Session.Command_House_ID(ID)];
+			if (house == NULL) return;
+		}
 		if (requires_ownership) {
 			if (subject == NULL || !subject->IsActive || subject->Strength <= 0) {
 				return;
 			}
+#ifdef __ANDROID__
+			if (!Android_LAN_Selection_Allows(ID, *subject)) return;
+#endif
 			int const owner = subject->House != NULL ? subject->House->HeapID : -1;
-			if (!NetSemantic::Subject_Owner_Is_Valid(ID, owner)) {
+			if (!NetSemantic::Subject_Owner_Is_Valid(house->HeapID, owner)) {
 				Log_Event_Rejection(EventRejectReason::UnauthorizedSubject, Type, ID, owner);
 				return;
 			}
@@ -811,7 +824,7 @@ void EventClass::Execute(void)
 		*/
 		case SELL:
 			techno = Data.Target.Whom.As_Techno();
-			if (techno && techno->IsActive && techno->House->HeapID == ID) {
+			if (techno && techno->IsActive && techno->House == house) {
 				if (techno->RTTI == RTTI_BUILDING || ((techno->RTTI == RTTI_UNIT || techno->RTTI == RTTI_AIRCRAFT) && Map[techno->Center_Coord()].Cell_Building() != NULL)) {
 					techno->Sell_Back(-1);
 				}
@@ -917,6 +930,9 @@ void EventClass::Execute(void)
 			{
 				BuildingClass * building = Data.Target.Whom.As_Building();
 				if (building && building->IsActive) {
+#ifdef __ANDROID__
+					if (Android_LAN_Choose_Production_Primary(ID, *building)) break;
+#endif
 					building->Toggle_Primary();
 				}
 			}
@@ -1248,7 +1264,7 @@ void EventClass::Execute(void)
 			// for (i=0;i<Data.Variable.Size;i++) {
 			// 	printf("%d\n", ((char *)Data.Variable.Pointer)[i]);
 			// }
-			if (ID != PlayerPtr->HeapID) {
+			if (ID != Session.Local_Network_Player_ID()) {
 				delete [] Data.Variable.Pointer;
 			}
 			break;
@@ -1386,6 +1402,13 @@ void EventClass::Execute(void)
 					break;
 				}
 			}
+			break;
+
+		case COMMANDER_SELECT:
+		case COMMANDER_DESELECT:
+#ifdef __ANDROID__
+			Android_LAN_Apply_Selection(ID, Data.Target.Whom, Type == COMMANDER_SELECT);
+#endif
 			break;
 
 		case NETWORK_REPORT:

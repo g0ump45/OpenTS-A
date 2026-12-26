@@ -1546,7 +1546,7 @@ ResultType UnitClass::Take_Damage(int & damage, int distance, WarheadTypeClass c
 
 		if (res != RESULT_NONE) {
 			if (Class->IsToHarvest && House == PlayerPtr) {
-				if (Submit_Radar_Event(RADAREVENT_HARVESTER_ATTACKED, Destination_Coord().As_Cell())) {
+				if (Submit_Radar_Event(RADAREVENT_HARVESTER_ATTACKED, Center_Coord().As_Cell())) {
 					Speak(VOX_HARVESTER_UNDER_ATTACK);
 				}
 			}
@@ -2748,7 +2748,17 @@ void UnitClass::Unit_Draw_Shape(Point2D xdrawpoint, Rect xcliprect, int brightne
 		shapenum = Class->StartWalkFrame + shapenum * Class->WalkFrames + TotalFramesWalked % Class->WalkFrames;
 	} else {
 		if (FiringSyncDelay >= 0) {
-			shapenum = Class->StartFiringFrame + FiringSyncDelay / 2 + shapenum * Class->FiringFrames;
+			int const firingFrame = Class->StartFiringFrame + FiringSyncDelay / 2 + shapenum * Class->FiringFrames;
+			int const standingFrame = Class->StandingFrames
+				? Class->StartStandFrame + shapenum * Class->StandingFrames
+				: Class->StartWalkFrame + shapenum * Class->WalkFrames;
+			// An empty firing frame must not hide an otherwise drawable unit.
+			if (shapefile && (!shapefile->Get_Data(firingFrame) || !shapefile->Get_Rect(firingFrame).Is_Valid())
+				&& shapefile->Get_Data(standingFrame) && shapefile->Get_Rect(standingFrame).Is_Valid()) {
+				shapenum = standingFrame;
+			} else {
+				shapenum = firingFrame;
+			}
 		} else {
 			if (DeathCounter >= 0) {
 				int deathframe = DeathCounter / Class->DeathFrameRate;

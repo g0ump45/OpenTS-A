@@ -37,6 +37,7 @@
 #include "fog.h"
 #include "globals.h"
 #ifdef __ANDROID__
+#include "android_lan_game.h"
 #include "android_shortcuts.h"
 #include "android_controls.h"
 #include "init.h"
@@ -193,6 +194,8 @@ bool InMainLoop = false;
  * HISTORY:                                                                                    *
  *   10/01/1994 JLB : Created.                                                                 *
  *=============================================================================================*/
+#include "tactical_process.inc"
+
 bool Main_Loop(void)
 {
 	KeyNumType	input;					// Player input.
@@ -223,6 +226,16 @@ bool Main_Loop(void)
 		}
 	}
 	#endif
+
+#ifdef __ANDROID__
+	if (Android_LAN_Active()) {
+		Android_LAN_Service();
+		if (Android_LAN_Wait_For_Commander() == AndroidCommanderReturn::Ended) {
+			InMainLoop = false;
+			return true;
+		}
+	}
+#endif
 
 	/*
 	**	Sync-bug trapping code
@@ -285,12 +298,8 @@ bool Main_Loop(void)
 	if (!Session.Play) {
 		if (SpecialDialog == SDLG_NONE && GameInFocus) {
 			Map.Input(input, x, y);
-#ifdef __ANDROID__
-			auto shortcuts = touch_shortcuts::panel.take();
-			if (ScenarioActive && !(Scen && Scen->IsInputLocked) && !AndroidMenuActive.load() && !Movie_Is_Playing() && !Session.Messages.Is_Edit()) {
-				for (auto const & name : shortcuts) Execute_Command(name.c_str());
-			}
-#endif
+			touch_shortcuts::Process_Tactical_Controls();
+
 			if (input) {
 				Keyboard_Process(input);
 			}
@@ -344,6 +353,13 @@ bool Main_Loop(void)
 
 	Call_Back();
 
+#ifdef __ANDROID__
+	Android_LAN_Record_Start();
+	if (PlayerWins && PlayerLoses) Android_LAN_Record_Result("draw", "completed");
+	else if (PlayerWins) Android_LAN_Record_Result("win", "completed");
+	else if (PlayerLoses) Android_LAN_Record_Result("loss", "completed");
+	else if (PlayerAborts) Android_LAN_Record_Result("unresolved", "aborted");
+#endif
 	bool done = false;
 	if (PlayerWins || PlayerLoses || PlayerRestarts || PlayerAborts) {
 		Unlock_Scenario_Input();

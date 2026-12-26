@@ -14,6 +14,8 @@
 #include "always.h"
 
 #include "syncreport.h"
+#include "gamedirs.h"
+#include <ctime>
 
 #include "_logic.h"
 #include "_map.h"
@@ -205,6 +207,14 @@ void Print_CRCs(EventClass const * events, int count, unsigned const * crc_ring,
 	} else {
 		snprintf(filename, sizeof(filename), "SYNC%01d.TXT", PlayerPtr->HeapID);
 	}
+
+#if defined(__ANDROID__) || defined(OPENTS_PORTMASTER)
+	// POSIX builds must not create Windows-backslash names in a read-only CWD.
+	char report_name[128];
+	std::snprintf(report_name,sizeof(report_name),"SYNC_H%d_%lld_F%d.LOG",PlayerPtr->HeapID,
+		static_cast<long long>(std::time(nullptr)),Frame);
+	std::snprintf(filename,sizeof(filename),"%s",User_File_Write_Name(report_name).c_str());
+#endif
 
 	Mono_Clear_Screen();
 	Mono_Set_Cursor (0,0);

@@ -106,6 +106,7 @@ class GraphicMenu
 		int Presentation(void);
 #ifdef __ANDROID__
 		bool AndroidImportButton = false;
+		bool Has_Enabled_Item(int id) const;
 #endif
 		GraphicMenuItem * Get_Item_Under_Mouse(Point2D const & mouse);
 		GraphicMenuItem * Get_Item_For_Key(KeyNumType key);

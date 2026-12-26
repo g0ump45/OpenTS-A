@@ -12,14 +12,19 @@ final class SpanishDownloadLink {
             if (!Pattern.compile("\\bid\\s*=\\s*[\"']downloadButton[\"']", Pattern.CASE_INSENSITIVE).matcher(tag).find()) continue;
             Matcher href = Pattern.compile("\\bhref\\s*=\\s*[\"']([^\"']+)[\"']", Pattern.CASE_INSENSITIVE).matcher(tag);
             if (!href.find()) break;
-            URL url = new URL(new URL(SpanishManifest.PAGE), href.group(1).replace("&amp;", "&"));
-            if (!"https".equals(url.getProtocol()) || url.getUserInfo() != null
-                || (url.getPort() != -1 && url.getPort() != 443)) throw new IOException("Unexpected Spanish download server.");
-            if (direct(url) || (url.getHost().equals("www.mediafire.com")
-                && url.getPath().equals(new URL(SpanishManifest.PAGE).getPath()))) return url.toString();
-            throw new IOException("Unexpected Spanish download server.");
+            return checked(href.group(1).replace("&amp;", "&"));
         }
         throw new IOException("Spanish download link changed. Retry later.");
+    }
+
+    static String checked(String location) throws IOException {
+        if (location == null || location.trim().isEmpty()) throw new IOException("Missing Spanish download link.");
+        URL url = new URL(new URL(SpanishManifest.PAGE), location);
+        if (!"https".equals(url.getProtocol()) || url.getUserInfo() != null
+            || (url.getPort() != -1 && url.getPort() != 443)) throw new IOException("Unexpected Spanish download server.");
+        if (direct(url) || (url.getHost().equals("www.mediafire.com")
+            && url.getPath().equals(new URL(SpanishManifest.PAGE).getPath()))) return url.toString();
+        throw new IOException("Unexpected Spanish download server.");
     }
 
     static boolean direct(URL url) {

@@ -147,6 +147,16 @@ GraphicMenu::~GraphicMenu(void)
 }
 
 
+#ifdef __ANDROID__
+bool GraphicMenu::Has_Enabled_Item(int id) const
+{
+	for (auto const * item : Items) {
+		if (item->Get_ID() == id && item->Is_Enabled()) return true;
+	}
+	return false;
+}
+#endif
+
 /// <summary>
 /// Enables or disables the menu items carrying an identifier.
 /// The shell menu handler uses this routine to shut off the choices that do not apply

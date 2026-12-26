@@ -264,11 +264,12 @@ void IPXManagerClass::Configure_Tunnel(unsigned short local_id, unsigned long tu
 /// was given rather than one discovered by asking the network who is out there.
 /// </summary>
 /// <param name="listen_port">Port to play over, in host order.</param>
-void IPXManagerClass::Configure_Direct_Peers(unsigned short listen_port)
+void IPXManagerClass::Configure_Direct_Peers(unsigned short listen_port, std::unique_ptr<SocketClass> socket)
 {
 	Shutdown();
 
 	UDPInterfaceClass *udp = new UDPInterfaceClass;
+	if (socket) udp->Set_Socket(std::move(socket));
 	udp->Set_Local_Port(listen_port);
 	udp->Set_Destination_Port(listen_port);
 

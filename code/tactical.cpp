@@ -11,7 +11,16 @@
  * disclaimers apply; see LICENSE.md.
  ******************************************************************************/
 
+#ifdef __ANDROID__
+#include "android_video.h"
+#endif
 #include "always.h"
+#ifdef __ANDROID__
+#include "techno.h"
+#include "_keyboar.h"
+#include "keyboard.h"
+#endif
+#include "android_lan_game.h"
 
 #include "tactical.h"
 
@@ -553,7 +562,7 @@ void Tactical::Wipe_Depth(bool fullredraw, int xoff, int yoff, Rect const & clip
 		for (int i = DirtyAreas.Count() - 1; i >= 0; i--) {
 			Rect redraw = DirtyAreas[i].Area;
 			redraw += Point2D(xoff, yoff);
-			redraw = Intersect(TacticalRect - TacticalRect.TopLeft, redraw);
+			redraw = Intersect(TacticalRect - TacticalRect.Top_Left(), redraw);
 			DirtyAreas[i].Area = redraw;
 
 			if (!redraw.Is_Valid()) {
@@ -571,7 +580,7 @@ void Tactical::Wipe_Depth(bool fullredraw, int xoff, int yoff, Rect const & clip
 			Point2D pixel;
 			Coord_To_Pixel(coord, pixel);
 			pixel += Point2D(ISO_TILE_PIXEL_W, ISO_TILE_PIXEL_H) / -2;
-			pixel += TacticalRect.TopLeft;
+			pixel += TacticalRect.Top_Left();
 
 			if (Has_Tactical_Display()) {
 				CellRedraw[i]->Wipe_Depth(pixel, cliprect);
@@ -858,7 +867,7 @@ void Tactical::Render_Shroud(Rect const & xpanrect, Rect const & ypanrect, Rect 
 			Point2D pixel;
 			Coord_To_Pixel(coord, pixel);
 			pixel += Point2D(ISO_TILE_PIXEL_W, ISO_TILE_PIXEL_H) / -2;
-			pixel += TacticalRect.TopLeft;
+			pixel += TacticalRect.Top_Left();
 
 			if (Has_Tactical_Display()) {
 				CellRedraw[i]->Draw_Shroud_And_Fog(pixel, cliprect);
@@ -883,7 +892,7 @@ void Tactical::Render_Shroud(Rect const & xpanrect, Rect const & ypanrect, Rect 
 	 * The areas that were registered as dirty.
 	 */
 	for (int i = 0; i < DirtyAreas.Count(); i++) {
-		Rect redraw = DirtyAreas[i].Area + TacticalRect.TopLeft;
+		Rect redraw = DirtyAreas[i].Area + TacticalRect.Top_Left();
 		Rect inter = Intersect(redraw, cliprect);
 
 		if (DirtyAreas[i].IsToRefreshShroud) {
@@ -1750,7 +1759,6 @@ void Tactical::Set_View_Dimensions(Rect const & dimensions)
 void Tactical::Set_Tactical_Position(Point2D const & point)
 {
 	Point2D clamped = Clamp_Pixel_To_Tactical(point);
-	DebugString("[TACTICAL-POS] request=(%d,%d) clamped=(%d,%d) rect=(%d,%d,%d,%d)\n", point.X, point.Y, clamped.X, clamped.Y, TacticalDimensions.X, TacticalDimensions.Y, TacticalDimensions.Width, TacticalDimensions.Height);
 	TacticalCoord = clamped;
 	DesiredTacticalCoord = clamped;
 	Update_Visible_Cells();
@@ -2551,6 +2559,17 @@ void Tactical::Tactical_Position_Limits(Point2D & minimum, Point2D & maximum)
 
 	minimum.Y = TacticalRect.Height / 2 + (ISO_TILE_PIXEL_H >> 1) * (Map.PlayRect.Width + 2 * Map.LocalRect.Y - 5);
 	maximum.Y = minimum.Y + ISO_TILE_PIXEL_H * (2 * Map.LocalRect.Height + 9) / 2 - TacticalRect.Height;
+#ifdef __ANDROID__
+	if (ScenarioActive) {
+		double const zoom = Android_Video_Get_Zoom();
+		int const hiddenWidth = TacticalRect.Width - std::max(1, int(TacticalRect.Width / zoom));
+		int const hiddenHeight = TacticalRect.Height - std::max(1, int(TacticalRect.Height / zoom));
+		minimum.X -= hiddenWidth / 2;
+		maximum.X += hiddenWidth - hiddenWidth / 2;
+		minimum.Y -= hiddenHeight / 2;
+		maximum.Y += hiddenHeight - hiddenHeight / 2;
+	}
+#endif
 }
 
 
@@ -2796,6 +2815,7 @@ void Tactical::Draw_Objects(bool forced)
 	for (int layer = LAYER_FIRST; layer < LAYER_COUNT; layer++) {
 		for (int index = 0; index < DisplayClass::Layer[layer].Count(); index++) {
 			ObjectClass * obj = DisplayClass::Layer[layer][index];
+			if (!obj) continue;
 			RTTIType rtti = obj->RTTI;
 
 			if (rtti == RTTI_BUILDING || (rtti == RTTI_TERRAIN && !((TerrainClass *)obj)->Is_Animating())) {
@@ -3124,6 +3144,23 @@ void Tactical::End_Rubber_Band(void)
 /// </summary>
 void Tactical::Draw_Rubber_Band(void)
 {
+#ifdef __ANDROID__
+	if (Android_LAN_Co_Commanders()) {
+		AndroidLanProbe::DragBox local{}, peer{};
+		if (RubberBandStart != Point2D(0, 0)) {
+			local = {TacPixelX + RubberBandStart.X, TacPixelY + RubberBandStart.Y,
+				TacPixelX + RubberBandEnd.X, TacPixelY + RubberBandEnd.Y};
+		}
+		Android_LAN_Update_Commander_Drag(local);
+		for (size_t slot = 0; slot < AndroidLanProbe::MAX_SEATS; ++slot) {
+			int colour;
+			if (!Android_LAN_Peer_Drag(slot, peer, colour)) continue;
+			Rect const box(std::min(peer[0], peer[2]) - TacPixelX, std::min(peer[1], peer[3]) - TacPixelY,
+				std::abs(peer[2] - peer[0]) + 1, std::abs(peer[3] - peer[1]) + 1);
+			LogicalSurface->Draw_Rect(TacticalRect, box, colour);
+		}
+	}
+#endif
 	if (RubberBandStart != Point2D(0, 0)) {
 
 		Point2D start = RubberBandStart;
@@ -3143,6 +3180,9 @@ void Tactical::Draw_Rubber_Band(void)
 		int w = (end.X - start.X) + 1;
 		int h = (end.Y - start.Y) + 1;
 		int color = NormalDrawer->Convert_Pixel(15);
+#ifdef __ANDROID__
+		color = Android_LAN_Commander_Colour(color);
+#endif
 		Rect rect(start, w, h);
 		LogicalSurface->Draw_Rect(TacticalRect, rect, color);
 	}
@@ -3193,7 +3233,8 @@ FacingType Tactical::Scroll_Dir(FacingType dir)
 
 	if (newpos != oldpos) {
 		Point2D diff = TacticalCoord - Clamp_Pixel_To_Tactical(newpos);
-		return(_newdir[(diff.Y + 1) * 3 + diff.X + 1]);
+		// A zoom-out can move the camera limits by more than one pixel.
+		return(_newdir[(std::clamp(diff.Y, -1, 1) + 1) * 3 + std::clamp(diff.X, -1, 1) + 1]);
 	}
 	return(dir);
 }
