@@ -1,0 +1,19 @@
+name = "opents-a-game-relay"
+main = "worker.mjs"
+compatibility_date = "2026-11-29"
+
+[[durable_objects.bindings]]
+name = "RELAY"
+class_name = "RelayRoom"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RelayRoom"]
+
+[[d1_databases]]
+binding = "ROOMS"
+database_name = "opents-a-rooms"
+database_id = "a27668af-1ffe-4dce-8ac8-cfbeb4ded9f1"
+
+[triggers]
+crons = ["*/5 * * * *"]
