@@ -443,7 +443,7 @@ co_commanders::OrderRouting CommanderOrders;
 bool SessionClass::Uses_Campaign_Rules() const
 {
 #ifdef __ANDROID__
-	if (Android_LAN_Co_Commanders()) return true;
+	if (Android_LAN_Co_Commanders() && !Android_Shared_Skirmish()) return true;
 #endif
 	return Type == GAME_NORMAL;
 }

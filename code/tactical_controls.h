@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
+#include "battlefield_preview.h"
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
@@ -155,6 +156,7 @@ public:
                 if(target)pending.push_back(std::string(target==Attack?"@Attack:":"@Info:")+std::to_string(x)+":"+std::to_string(y));
                 target=0;information.clear();
             }else if(pressed==Groups){layout.expanded=!layout.expanded;layout.orders=false;}
+            else if(pressed==Orders&&field2::radial){layout.orders=layout.expanded=false;field2::open=true;}
             else if(pressed==Orders){layout.orders=!layout.orders;layout.expanded=false;}
             else if(pressed==Attack||pressed==Info){target=pressed;information.clear();}
             else if(pressed==Cancel){bool targeting=target!=0;target=0;information.clear();if(!targeting)pending.emplace_back("@Cancel");}
@@ -171,7 +173,8 @@ public:
         if(phase==Phase::Up||phase==Phase::Cancel)captured=false;
         return true;
     }
-	bool take_position(int & x, int & y) {
+	void inspect(){std::lock_guard<std::mutex> lock(mutex);target=Info;}
+    bool take_position(int & x, int & y) {
 		std::lock_guard<std::mutex> lock(mutex);
 		if (positionX < 0) return false;
 		x = positionX;

@@ -134,6 +134,7 @@ bool MouseClass::Override_Mouse_Shape(MouseType mouse, bool wsmall)
 #ifdef __ANDROID__
     if ((unsigned)mouse >= MOUSE_COUNT) return false;
     if (CurrentMouseShape != mouse || IsSmall != wsmall) { Frame = 0; Timer = MouseControl[mouse].FrameRate; }
+    AndroidRouteHover = !wsmall && (mouse == MOUSE_FOLLOW_WAYPOINT || mouse == MOUSE_SELECT_WAYPOINT);
     CurrentMouseShape = mouse;
     IsSmall = wsmall;
     if (!MouseCursor || !MouseShapes) {

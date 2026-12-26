@@ -19,6 +19,8 @@
 #include "house.h"
 #ifdef __ANDROID__
 #include "android_controls.h"
+#include "route_toolbar.h"
+#include "waypoint.h"
 #endif
 namespace {
 void Draw_Tactical_Panel(bool battlefield,touch_shortcuts::Panel & current,bool groupsOnly) {
@@ -114,5 +116,43 @@ void Draw_Tactical_Controls(bool battlefield) {
     overlayCount=0;
     Draw_Tactical_Panel(battlefield,panel,false);
     Draw_Tactical_Panel(battlefield,groupsPanel,true);
+#ifdef __ANDROID__
+    route_ui::bar.visible=false;
+    if(!battlefield||!ScenarioActive||menuDepth.load()||AndroidMenuActive.load()||Movie_Is_Playing()){field2::reset();return;}
+    auto& s=*VisibleSurface;
+    field2::cx=(Options.IsSidebarOnRight?TacticalRect.X:SidebarRect.Width)+TacticalRect.Width/2;
+    field2::cy=TacticalRect.Y+TacticalRect.Height/2;
+    auto chip=[&](int x,int y,const char* name,int w){
+        Rect slot(x-w/2,y-18,w,36);
+        s.Fill_Rect(slot,DSurface::Build_Hicolor_Pixel(13,19,13));
+        s.Draw_Rect(slot,DSurface::Build_Hicolor_Pixel(139,218,78));
+        Simple_Text_Print(name,s,slot,Point2D(w/2,9),Fetch_Scheme_By_Name("Green"),TBLACK,TPF_BUTTON,PURPLE);
+    };
+    auto& bar=route_ui::bar;
+    if(Map.IsWaypointMode&&PlayerPtr&&!AndroidEditShortcuts.load()&&!field2::open&&!field2::line){
+        bar.visible=true;bar.center=field2::cx;bar.step=std::min(108,(TacticalRect.Width-8)/6);
+        bar.top=TacticalRect.Y+42;
+        auto id=PlayerPtr->SelectedPath;
+        auto path=id>=PATH_FIRST&&id<PATH_COUNT?PlayerPtr->Paths[id]:nullptr;
+        bool loop=path&&path->Current_Waypoint()>=0;
+        if(bar.confirm){
+            chip(bar.x(1),bar.top+18,"Delete ALL routes?",3*bar.step-2);
+            chip(bar.x(3),bar.top+18,"Yes",bar.step-2);
+            chip(bar.x(4),bar.top+18,"No",bar.step-2);
+        }else{
+            const char* labels[]={loop?"Looped":"Loop","Undo","Delete","Clear All","Done","Hide"};
+            for(int i=0;i<6;i++)chip(bar.x(i),bar.top+18,labels[i],bar.step-2);
+        }
+    }else bar.hide();
+    if(field2::open)chip(field2::cx,field2::cy,route_ui::hidden?"Show":"Hide",68);
+    if(field2::open)for(int i=0;i<8;i++)chip(field2::cx+field2::dx[i],field2::cy+field2::dy[i],field2::labels[field2::slots[i]],68);
+    if(field2::line){
+        chip(field2::cx,TacticalRect.Y+54,"Drag formation or tap to cancel",300);
+        if(field2::drag)for(int i=0;i<=32;i++){
+            int x=field2::x0+(field2::x1-field2::x0)*i/32,y=field2::y0+(field2::y1-field2::y0)*i/32;
+            if(x>=0&&y>=0&&x+3<s.Get_Width()&&y+3<s.Get_Height())s.Fill_Rect(Rect(x,y,3,3),DSurface::Build_Hicolor_Pixel(120,255,80));
+        }
+    }
+#endif
 }
 }

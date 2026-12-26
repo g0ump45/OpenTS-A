@@ -37,6 +37,9 @@
 #include "android_pointer_layout.h"
 #endif
 #include "always.h"
+#ifdef __ANDROID__
+#include "route_toolbar.h"
+#endif
 #include "tactical_controls.h"
 
 #ifdef __ANDROID__
@@ -320,7 +323,11 @@ ActionType ScrollClass::What_Action(Cell const & cell, ObjectClass * object, boo
 			}
 		}
 
-		WaypointClass * waypoint = PlayerPtr->Waypoint_At(cell);
+		WaypointClass * waypoint =
+#ifdef __ANDROID__
+            route_ui::hidden ? nullptr :
+#endif
+            PlayerPtr->Waypoint_At(cell);
 		if (Map.IsWaypointMode) {
 
 			bool shiftdown = Keyboard->Down(Options.KeySelect1) || Keyboard->Down(Options.KeySelect2);

@@ -448,6 +448,9 @@ bool Main_Loop(void)
 		Sync_Delay();
 		Process_Deferred_Deletion();
 		SaveManager.Service();
+#ifdef __ANDROID__
+        Android_Commander_Write_Pending();
+#endif
 	}
 
 	BEnd(BENCH_GAME_FRAME);

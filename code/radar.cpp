@@ -65,6 +65,7 @@
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 #include "always.h"
+#include "battlefield_preview.h"
 
 #include "radar.h"
 #ifdef __ANDROID__
@@ -121,8 +122,8 @@ void const * RadarClass::RadarAnim  = NULL;
 // Sidebar pixels can represent multiple source columns. The map blit writes
 // occupied pixels in ascending (x,y) order, so pick the last occupied one.
 namespace radar_panel {
-constexpr int width = 99, height = 108;
-constexpr Rect bounds(Rect const & src)
+inline int const & width = field2::width; constexpr int height = 108;
+inline Rect bounds(Rect const & src)
 {
 	return Rect(src.X + (src.Width - width) / 2, src.Y, width, height);
 }
@@ -2364,7 +2365,22 @@ void RadarClass::Render_Radar(void)
 			if (display_view.Is_Valid()) {
 				SidebarSurface->Draw_Rect(display_view, Android_LAN_Commander_Colour(DSurface::Build_Hicolor_Pixel(255, 255, 255)));
 			}
-			for (auto const & [commanderView, commanderColour] : commanderViews) {
+			if(Android_LAN_Co_Commanders()){
+                for(int slot=0;slot<4;++slot){
+                    Point2D last;
+                    int x,y,colour;
+                    for(int i=0;Android_Commander_Point(slot,i,x,y,colour);++i){
+                        auto location=TacticalMap->Pixel_To_Lepton(Point2D(x,y));
+                        auto mark=android_radar::Project_View({double(location.X)/CELL_LEPTON,double(location.Y)/CELL_LEPTON,1,1},
+                            {RadarRect.X,RadarRect.Y,RadarRect.Width,RadarRect.Height},RadarX,RadarY,ZoomFactor,ZoomFactorY,ISO_TILE_PIXEL_W,ISO_TILE_PIXEL_H);
+                        Point2D pos(r.X+(mark.X-RadarRect.X)*r.Width/source_width,r.Y+(mark.Y-RadarRect.Y)*r.Height/source_height);
+                        if(i)SidebarSurface->Draw_Line(r,last,pos,colour);
+                        SidebarSurface->Draw_Rect(r,Rect(pos.X-3,pos.Y-3,7,7),colour);
+                        last=pos;
+                    }
+                }
+            }
+            for (auto const & [commanderView, commanderColour] : commanderViews) {
 				if (!commanderView.Is_Valid()) continue;
 				int const x0 = (commanderView.X - RadarRect.X) * r.Width / source_width;
 				int const y0 = (commanderView.Y - RadarRect.Y) * r.Height / source_height;

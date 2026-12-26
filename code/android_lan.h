@@ -11,7 +11,7 @@
 // Lobby packets never enter the gameplay event queues.
 class AndroidLanProbe {
 public:
-	static constexpr unsigned char PROTOCOL = 12;
+	static constexpr unsigned char PROTOCOL = 13;
 	static constexpr size_t MAX_SEATS = 8;
 	static constexpr size_t MAX_COMMANDERS = 4;
 	// Reserved lobby identifiers for campaign missions.
@@ -98,13 +98,13 @@ public:
 	bool Campaign_First_Mission() const { return Map == CO_COMMANDERS_MAP || Map == CO_COMMANDERS_NOD_MAP; }
 	bool Begin_Campaign_Continuation(std::string const & map, uint32_t seed,
 		std::vector<std::string> allowed = {});
-	bool Is_Co_Commanders() const { return Campaign_Scenario(Map) != nullptr; }
+	bool Is_Co_Commanders() const { return Campaign_Scenario(Map) != nullptr || Ruleset.Shared_AI(); }
 	static constexpr unsigned char AUTO_COLOUR = MAX_SEATS;
 	static constexpr unsigned char SPECTATOR = MAX_SEATS + 1;
 	static constexpr unsigned short PORT = 49152;
 	static constexpr unsigned short DIRECT_GAME_PORT = 49153;
 	static constexpr unsigned short LAN_GAME_PORT = 49154;
-	unsigned short Game_Port() const { return Is_Co_Commanders() || LocalGamePort ? LAN_GAME_PORT : DIRECT_GAME_PORT; }
+	unsigned short Game_Port() const { return Campaign_Scenario(Map) || LocalGamePort ? LAN_GAME_PORT : DIRECT_GAME_PORT; }
 	struct Host { IPXAddressClass Address; uint64_t Seen; };
 	explicit AndroidLanProbe(std::unique_ptr<SocketClass> socket);
 	bool Open(bool host, uint32_t nonce, bool discovery = true);
@@ -116,6 +116,7 @@ public:
 	void Send_Camera(Camera const & camera, DragBox const & drag = {});
 	bool Peer_Camera(size_t slot, Camera & camera, DragBox * drag = nullptr) const;
 	void Send_Commander_Presence(bool foreground);
+    bool Leave_Commander(size_t slot);
 	uint64_t Commander_Presence(bool & foreground) const;
 	void Join(size_t index);
 	void Join_Peer(IPXAddressClass const & address);
@@ -156,7 +157,8 @@ public:
 	bool Set_Credits(uint32_t credits);
 	struct MatchRules {
 		enum Flag : uint32_t {
-			ShortGame = 1u << 0, Crates = 1u << 1, Fog = 1u << 2, Bridges = 1u << 3,
+			ResumeBattle=1u<<30, Responsibilities = 1u << 29, CoopSkirmish = 1u << 27,
+            ShortGame = 1u << 0, Crates = 1u << 1, Fog = 1u << 2, Bridges = 1u << 3,
 			Redeploy = 1u << 4, MultiEngineer = 1u << 5, BuildOffAlly = 1u << 6,
 			Alliances = 1u << 7, HarvesterTruce = 1u << 8,
 			NoEngineerAttacks = 1u << 9, NoHarvesterScouting = 1u << 10,
@@ -170,7 +172,20 @@ public:
 			return Flags == other.Flags && Units == other.Units && Speed == other.Speed
 				&& Tech == other.Tech && TruceMinutes == other.TruceMinutes;
 		}
-		bool Valid() const;
+		// Co-op has no versus truce. Reuse its wire byte for four two-bit assignments.
+        bool Resuming() const {return Flags & ResumeBattle;}
+        bool Assigned() const {return Flags & Responsibilities;}
+        int Duty(size_t slot) const {return Assigned() && slot<4 ? (TruceMinutes>>(2*slot))&3 : 0;}
+        void Assign(size_t slot,int duty){
+            if(Assigned() && slot<4 && duty>=0 && duty<=3)
+                TruceMinutes=(TruceMinutes&~(3u<<(2*slot)))|(unsigned(duty)<<(2*slot));
+        }
+        static const char* Duty_Name(int duty){
+            constexpr const char* names[]={"Flexible","Economy","Defence","Assault"};
+            return names[duty&3];
+        }
+        bool Shared_AI() const { return Flags & CoopSkirmish; }
+        bool Valid() const;
 	};
 	MatchRules const & Rules() const { return Ruleset; }
 	bool Set_Rules(MatchRules const & rules);

@@ -1,7 +1,12 @@
+#include <fstream>
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "always.h"
 #ifdef __ANDROID__
 #include "android_lan_game.h"
+#include "infantry.h"
+#include "infatype.h"
+#include "unit.h"
+#include "gamedirs.h"
 #include "_keyboar.h"
 #include "_map.h"
 #include "_surface.h"
@@ -18,9 +23,13 @@
 #include "android_options.h"
 #include <random>
 #include "building.h"
+#include "unittype.h"
+#include "_rules.h"
+#include "_rect.h"
 #include "builtype.h"
 #include "factory.h"
 #include "techno.h"
+#include "tag.h"
 #include "dbgprint.h"
 #include "dialog.h"
 #include "desyncdlg.h"
@@ -38,6 +47,7 @@
 #include "queue.h"
 #include "rules.h"
 #include "savemgr.h"
+#include "saveload.h"
 #include "scenario.h"
 #include "scheme.h"
 #include "session.h"
@@ -186,7 +196,9 @@ bool Android_LAN_Launch(std::unique_ptr<AndroidLanProbe> lobby)
 	} else if (map < 0) {
 		return false;
 	}
-	int const localSide = HouseTypeClass::From_Name(lobby->Local.Side.c_str());
+	auto const& hostSide=lobby->Is_Host()?lobby->Local.Side:lobby->Remote.Side;
+    bool shared=lobby->Rules().Shared_AI();
+    int const localSide = HouseTypeClass::From_Name((shared?hostSide:lobby->Local.Side).c_str());
 	auto const roster = lobby->Roster();
 	std::vector<unsigned char> colours;
 	if (!lobby->Resolve_Colours(colours) || !lobby->Spawns_Available()) return false;
@@ -195,7 +207,7 @@ bool Android_LAN_Launch(std::unique_ptr<AndroidLanProbe> lobby)
 		return colours[a.Slot] < colours[b.Slot];
 	});
 	if (localSide < 0 || !lobby->Valid_Player_Count() || roster.size() > AndroidLanProbe::MAX_SEATS
-		|| (!coCommanders && int(lobby->Playing_Count()) > RandomMapWaypointCount(map))) return false;
+		|| (!coCommanders && (shared?2:int(lobby->Playing_Count())) > RandomMapWaypointCount(map))) return false;
 	for (auto const & seat : roster)
 		if (HouseTypeClass::From_Name(seat.Info.Side.c_str()) < 0) return false;
 	Session.Options = {};
@@ -220,7 +232,8 @@ bool Android_LAN_Launch(std::unique_ptr<AndroidLanProbe> lobby)
 	Session.Options.AlliesAllowed = rules.Flags & Rules::Alliances;
 	Session.Options.GameSpeed = rules.Speed;
 	Session.Options.UnitCount = rules.Units + (Session.Options.Bases ? 1 : 0); // The engine counts the starting MCV.
-	Session.Options.AIDifficulty = DIFF_NORMAL;
+	Session.Options.AIPlayers = shared ? 1 : 0;
+    Session.Options.AIDifficulty = DIFF_NORMAL;
 	BuildLevel = rules.Tech;
 	Options.GameSpeed = rules.Speed;
 	Options.Difficulty = DIFF_NORMAL;
@@ -231,16 +244,18 @@ bool Android_LAN_Launch(std::unique_ptr<AndroidLanProbe> lobby)
 	for (auto const & seat : roster) {
 		auto * node = new NodeNameType{};
 		snprintf(node->Name, sizeof(node->Name), "%u: %s", unsigned(seat.Slot + 1), seat.Info.Name.c_str());
-		node->Player.Color = colours[seat.Slot];
-		node->Player.SpawnChoice = seat.Info.Spawn;
+		// Movie votes need distinct, stable IDs before the scenario creates houses.
+        if (coCommanders) node->Player.ID = seat.Slot;
+        node->Player.Color = colours[seat.Slot];
+		node->Player.SpawnChoice = shared ? -1 : seat.Info.Spawn;
 		node->Player.IsObserver = seat.Info.Team == AndroidLanProbe::SPECTATOR;
 		// Assign_Houses gives players house IDs in colour order.
-		if (seat.Info.Team != 0 && !node->Player.IsObserver) {
+		if (!shared && seat.Info.Team != 0 && !node->Player.IsObserver) {
 			for (size_t i = 0; i < byColour.size(); ++i)
 				if (byColour[i].Slot != seat.Slot && byColour[i].Info.Team == seat.Info.Team)
 					node->Player.AlliesMask |= 1u << i;
 		}
-		node->Player.House = HouseTypeClass::From_Name(seat.Info.Side.c_str());
+		node->Player.House = shared ? localSide : HouseTypeClass::From_Name(seat.Info.Side.c_str());
 		node->Player.ProcessTime = -1;
 		if (seat.Slot == lobby->Local_Slot()) node->Address.Set_Address(0, Socket_Network_Port(lobby->Game_Port()));
 		else node->Address = Game_Address(*lobby, seat);
@@ -267,7 +282,9 @@ bool Android_LAN_Launch(std::unique_ptr<AndroidLanProbe> lobby)
 		Session.Players[1]->Address.As_String());
 	MovieSkip::Begin_Match();
 	CampaignStage = -1;
-	ActiveLobby = std::move(lobby);
+    ActiveLobby = std::move(lobby);
+    Android_Commander_Reset();
+    Android_Commander_Save();
 	return true;
 }
 
@@ -278,7 +295,7 @@ void Android_LAN_Service()
 	ActiveLobby->Tick(now);
 	uint64_t const away = LocalAwaySince.load();
 	ActiveLobby->Send_Commander_Presence(away == 0);
-	if (GameActive && ScenarioActive && Session.Players.Count() == MatchSeatCount) {
+	if (GameActive && ScenarioActive && MatchSeatCount>1 && Session.Players.Count() == MatchSeatCount) {
 		bool peerForeground;
 		uint64_t const peerHeard = ActiveLobby->Commander_Presence(peerForeground);
 		CommanderState = CommanderReturn.Update(now, away, peerHeard, peerForeground);
@@ -313,6 +330,8 @@ bool Android_LAN_Co_Commanders()
 {
 	return ActiveLobby && ActiveLobby->Is_Co_Commanders();
 }
+
+bool Android_Shared_Skirmish(){return ActiveLobby && ActiveLobby->Rules().Shared_AI();}
 
 bool Android_LAN_First_Campaign_Mission()
 {
@@ -367,7 +386,7 @@ static std::vector<CampaignRoute> Campaign_Routes(AndroidLanProbe::CampaignMissi
 
 void Android_LAN_Advance_Campaign()
 {
-	if (!Android_LAN_Co_Commanders() || Session.Players.Count() != MatchSeatCount
+	if (!Android_LAN_Co_Commanders() || Android_Shared_Skirmish() || MatchSeatCount<2 || Session.Players.Count() != MatchSeatCount
 		|| Scen->IsEndOfGame || Scen->IsOneTimeOnly) return;
 	auto & lobby = *ActiveLobby;
 	auto const * current = AndroidLanProbe::Campaign_Mission(lobby.Map);
@@ -418,6 +437,8 @@ void Android_LAN_Advance_Campaign()
 		return route.Map == lobby.Map;
 	});
 	CampaignStage = selected->Stage;
+    Android_Commander_Reset();
+    Android_Commander_Save();
 	Environment.Store();
 	Seed = lobby.Seed;
 	Scen->Set_Scenario_Name(AndroidLanProbe::Campaign_Scenario(lobby.Map));
@@ -531,6 +552,8 @@ static int Commander_Slot_Colour(size_t slot)
 	return -1;
 }
 
+#include "commander_tools.inc"
+
 void Android_LAN_Update_Commander_Drag(AndroidLanProbe::DragBox const & local)
 {
 	if (Android_LAN_Co_Commanders()) LocalDrag = local;
@@ -560,7 +583,7 @@ bool Android_LAN_Peer_Camera(size_t slot, AndroidLanProbe::Camera & remote, int 
 
 bool Android_LAN_Selection_Allows(int sender, ObjectClass const & object)
 {
-	return !Android_LAN_Co_Commanders() || Reservations.Can_Claim(sender, TargetClass(&object).Value());
+	return !Android_LAN_Co_Commanders() || (!Android_Commander_Away(sender) && Reservations.Can_Claim(sender, TargetClass(&object).Value()));
 }
 
 bool Android_LAN_Request_Selection(ObjectClass const & object, bool selected)
@@ -586,12 +609,15 @@ void Android_LAN_Apply_Selection(int sender, xTargetClass const & target, bool s
 	auto * object = target.As_Techno();
 	if (object == nullptr || !object->IsActive || object->IsInLimbo || object->Strength <= 0
 		|| object->House != PlayerPtr) return;
-	if (!Reservations.Claim(sender, target.Value())) return;
+	if (Android_Commander_Away(sender) || Reservations.Owns(sender, target.Value())
+        || !Reservations.Claim(sender, target.Value())) return;
 	Map.Flag_To_Redraw();
 	if (!Reservations.Can_Claim(Session.Local_Network_Player_ID(), target.Value()) && object->IsSelected) {
 		object->Unselect();
-		Map.Flag_To_Redraw(GS_REDRAW_ALL);
-	}
+        Map.Flag_To_Redraw(GS_REDRAW_ALL);
+    }
+    // Script actions may destroy the unit. Run them last on the agreed frame.
+    if (object->Tag) object->Tag->Spring(TEVENT_SELECTED, object);
 }
 
 void Android_LAN_Forget_Selection(ObjectClass const & object)
@@ -712,7 +738,7 @@ void Android_LAN_Forget_Production_Building(BuildingClass & building)
 	if (!Android_LAN_Co_Commanders() || building.House != PlayerPtr) return;
 	auto const category = Production_Category(building.Class->ToBuild);
 	auto const id = TargetClass(&building).Value();
-	for (int seat : {0, 1}) {
+	for (int seat : {0, 1, 2, 3}) {
 		if (Production.Primary(seat, category) != id) continue;
 		if (auto * queue = Production.Queue(seat, category)) {
 			AndroidProductionScope owner(seat);
@@ -742,7 +768,7 @@ int Android_LAN_Queued_Production(HouseClass const & house, TechnoTypeClass cons
 	AndroidProductionScope shared(-2);
 	int total = 0;
 	if (auto * queue = house.Fetch_Factory(type.RTTI)) total += queue->Total(&type);
-	for (int seat : {0, 1}) {
+	for (int seat : {0, 1, 2, 3}) {
 		if (auto * queue = Production.Queue(seat, Production_Category(type.RTTI))) total += queue->Total(&type);
 	}
 	return total;
@@ -853,8 +879,10 @@ void Shutdown_Network()
 void Destroy_Connection(int id, int error)
 {
 	if (id < 0 || id >= Houses.Count() || !Houses[id] || !Houses[id]->IsHuman) return;
-	Reservations.Remove_Seat(id);
-	if (Android_LAN_Is_Commander_Seat(id)) {
+	int departing=SlotFor(id);
+    bool planned=error==0 && Android_LAN_Is_Commander_Seat(id) && departing>0 && ActiveLobby->Leave_Commander(departing);
+    Reservations.Remove_Seat(id);
+    if (Android_LAN_Is_Commander_Seat(id)) {
 		for (int index = 0; index < Buildings.Count(); ++index) {
 			auto * building = Buildings[index];
 			if (!building || building->House != PlayerPtr) continue;
@@ -871,7 +899,21 @@ void Destroy_Connection(int id, int error)
 	}
 	Ipx.Delete_Connection(id);
 	Session.NumPlayers = Session.Players.Count();
-	if (PlayerPtr) OutList.push_back(EventClass(PlayerPtr->HeapID, EventClass::REMOVEPLAYER, id));
+    if(planned){
+        Session.Remove_Network_Timing_Player(id,Frame>=0?unsigned(Frame):0u);
+        MatchSeatCount=Session.NumPlayers;
+        CommanderReturn={};
+        CommanderState=ReturnState::Playing;
+        ReturnInputBlocked.store(false);
+        CommanderViews[departing]={};
+        teamData[departing].away=true;
+        Houses[id]->IsHuman=false;
+        Houses[id]->IsObserver=true;
+        char msg[]="Commander left. Their duties are available.";
+        Session.Messages.Add_Message(nullptr,0,msg,PlayerPtr->Scheme,TextPrintType(TPF_6PT_GRAD|TPF_FULLSHADOW),90);
+        return;
+    }
+    if (PlayerPtr) OutList.push_back(EventClass(PlayerPtr->HeapID, EventClass::REMOVEPLAYER, id));
 	if (ActiveLobby) NetworkError = MatchText("A player disconnected.", "Ein Spieler hat die Verbindung verloren.", "Un jugador se ha desconectado.", "Un joueur s'est déconnecté.");
 }
 

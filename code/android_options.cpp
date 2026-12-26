@@ -1,4 +1,8 @@
+#include <fstream>
 #include "always.h"
+#ifdef __ANDROID__
+#include "route_toolbar.h"
+#endif
 #include "tactical_controls.h"
 #include <cstdlib>
 
@@ -1168,6 +1172,34 @@ struct Lobby_Map_Preview {
 
 void Lobby_Game_Rules(Menu & menu, AndroidLanProbe & lobby, std::function<void()> tick)
 {
+    if(lobby.Is_Co_Commanders()){
+        using Rules=AndroidLanProbe::MatchRules;
+        bool host=lobby.Is_Host();
+        while(lobby.Is_Co_Commanders() && !lobby.Starting() && (host || lobby.Connected)){
+            auto rules=lobby.Rules();
+            auto rev=lobby.Revision;
+            std::vector<Choice> buttons={{1,rules.Assigned()?"Assign responsibilities ON":"Assign responsibilities OFF",110,173,420,host}};
+            int y=212;
+            for(auto const& seat:lobby.Roster()){
+                if(seat.Slot>=4)continue;
+                buttons.push_back({10+int(seat.Slot),seat.Info.Name+" - "+Rules::Duty_Name(rules.Duty(seat.Slot)),110,y,420,host && rules.Assigned()});
+                y+=38;
+            }
+            buttons.push_back({2,"Back",220,390,200});
+            int pick=menu.Show("Co-Commander Game Rules",buttons,
+                {"Economy builds structures and harvesters.","Defence builds defences. Assault trains units.",
+                 "Unassigned duties are open to everyone.","All commanders can move units and fight."},false,[&]{
+                     tick();return lobby.Starting() || (!host && !lobby.Connected) || lobby.Revision!=rev;
+                 });
+            if(pick<0)continue;
+            if(pick==0 || pick==2)break;
+            if(!host)continue;
+            if(pick==1){rules.Flags^=Rules::Responsibilities;rules.TruceMinutes=0;}
+            if(pick>=10 && pick<14)rules.Assign(pick-10,(rules.Duty(pick-10)+1)%4);
+            lobby.Set_Rules(rules);
+        }
+        return;
+    }
 	using Rules = AndroidLanProbe::MatchRules;
 	struct ToggleRule { Rules::Flag Flag; char const * Label; };
 	static constexpr ToggleRule toggles[] = {
@@ -1369,7 +1401,8 @@ bool Local_Network(Menu & menu, bool internet = false)
 				if (listed) Android_Room_Request("DELETE", roomId, ownerToken, "", "", 0, 0, 0);
 			}).detach();
 		};
-		auto tick = [&]() {
+		std::string saveWarning;
+        auto tick = [&]() {
 			auto now = std::chrono::steady_clock::now().time_since_epoch();
 			uint64_t const ms = std::chrono::duration_cast<std::chrono::milliseconds>(now).count();
 			probe.Tick(ms);
@@ -1379,12 +1412,12 @@ bool Local_Network(Menu & menu, bool internet = false)
 				listed |= status.empty();
 				listingStatus = status.empty() ? "Public room listed." : status.substr(1);
 			}
-			std::string const listingState = player + probe.Map + std::to_string(roster.size()) + std::to_string(probe.Capacity);
+			std::string const listingState = player + probe.Map + std::to_string(probe.Rules().Shared_AI()) + std::to_string(roster.size()) + std::to_string(probe.Capacity);
 			uint64_t const refresh = listingState == lastListingState ? 30000 : 5000;
 			if (publicRoom && !probe.Starting() && !listing.valid() && (lastListing == 0 || ms - lastListing >= refresh)) {
 				lastListing = ms;
 				lastListingState = listingState;
-				listing = std::async(std::launch::async, [=, lobbyName = player, map = probe.Map,
+				listing = std::async(std::launch::async, [=, lobbyName = player, map = probe.Rules().Shared_AI() ? "Co-op - " + probe.Map : probe.Map,
 					count = int(roster.size()), capacity = int(probe.Is_Co_Commanders() ? probe.Capacity : AndroidLanProbe::MAX_SEATS)] {
 					return Android_Room_Request("PUT", roomId, ownerToken, lobbyName, map,
 						AndroidLanProbe::PROTOCOL, count, capacity);
@@ -1415,7 +1448,22 @@ bool Local_Network(Menu & menu, bool internet = false)
 			bool const validSpawns = std::all_of(roster.begin(), roster.end(), [&](auto const & seat) {
 				return seat.Info.Spawn < 0 || preview.Waypoints[seat.Info.Spawn] != 0;
 			});
-			probe.Set_Available(mapFound && sideFound && validSpawns && wireReady);
+            if (!probe.Starting()) {
+                saveWarning.clear();
+                if(probe.Rules().Resuming()){
+                    static uint64_t lastCheck=0;
+                    static bool matched=false;
+                    static std::string lastSeats;
+                    auto state=std::to_string(probe.Seed)+"/"+std::to_string(probe.Revision);
+                    for(auto const& p:roster)state+="/"+std::to_string(p.Slot)+"-"+std::to_string(p.Info.Colour);
+                    if(ms-lastCheck>1500 || lastSeats!=state){
+                        matched=Android_Commander_Matching_Save(probe);
+                        lastCheck=ms;lastSeats=state;
+                    }
+                    if(!matched)saveWarning="Match the saved roster, colours and battle.";
+                }
+            }
+            probe.Set_Available(mapFound && sideFound && validSpawns && wireReady && saveWarning.empty());
 		};
 		auto state = [&]() {
 			std::string value = listingStatus + probe.Status + probe.Map + probe.Remote.Name + probe.Remote.Side + std::to_string(probe.ChatRevision);
@@ -1440,6 +1488,8 @@ bool Local_Network(Menu & menu, bool internet = false)
 			auto const roster = probe.Roster();
 			std::function<void(int)> decorate;
 			bool const coCommanders = probe.Is_Co_Commanders();
+            bool const sharedAI=probe.Rules().Shared_AI();
+            std::string const aiName="Co-op Skirmish";
 			auto const * campaignMission = AndroidLanProbe::Campaign_Mission(probe.Map);
 			bool const nodMission = campaignMission && campaignMission->Nod;
 			if (pickingSpawn && probe.Starting()) pickingSpawn = false;
@@ -1468,7 +1518,7 @@ bool Local_Network(Menu & menu, bool internet = false)
 				choices.insert(choices.end(), {{10, "Guest", 105, 360, 130},
 					{11, "Next", 250, 360, 130, profileChoices.size() > 5}, {12, "Back", 395, 360, 130}});
 			} else {
-				lines = {listingStatus.empty() ? probe.Status : listingStatus};
+                lines = {probe.Rules().Resuming() ? "Resume battle - match original colours" : sharedAI ? "Co-op Skirmish - One shared base vs AI" : listingStatus.empty() ? probe.Status : listingStatus};
 				if (probe.Connected) {
 					lines.push_back(std::to_string(probe.Playing_Count()) + "/" + std::to_string(probe.Capacity) + Lobby_Text(" playing, ")
 						+ std::to_string(roster.size() - probe.Playing_Count()) + Lobby_Text(" watching"));
@@ -1477,7 +1527,8 @@ bool Local_Network(Menu & menu, bool internet = false)
 					});
 					lines.push_back(wireFailed ? "Cannot open gameplay port. Back and retry." :
 						!wireReady ? "Checking gameplay connection..." :
-						!probe.Local.Available ? "Check map files, sides and starting positions." :
+						!saveWarning.empty() ? saveWarning :
+                        !probe.Local.Available ? "Check map files, sides and starting positions." :
 						probe.Content_Mismatch() ? "Game data differs. Use the same map and rules." :
 						!probe.Compatible() ? "Waiting for players to check their game data." :
 						!probe.Colours_Available() ? "Two players chose the same colour. Pick another." :
@@ -1499,7 +1550,8 @@ bool Local_Network(Menu & menu, bool internet = false)
 					for (auto const & seat : roster) {
 						auto const & info = seat.Info;
 						std::string label = (info.Name.empty() ? "Connecting" : info.Name.substr(0, 15)) + (info.Ready ? " *" : "");
-						if (info.Team == AndroidLanProbe::SPECTATOR) label += Lobby_Text(" (Watch)");
+						if(coCommanders && probe.Rules().Assigned())label=info.Name.substr(0,6)+" "+probe.Rules().Duty_Name(probe.Rules().Duty(seat.Slot))+(info.Ready?" *":"");
+                        else if (info.Team == AndroidLanProbe::SPECTATOR) label += Lobby_Text(" (Watch)");
 						else if (info.Spawn >= 0) label += " #" + std::to_string(info.Spawn + 1);
 						choices.push_back({300 + int(seat.Slot), label, 110 + int(seat.Slot % 2) * 145,
 							140 + int(seat.Slot / 2) * 32, 140, !info.Profile.empty() && !probe.Starting()});
@@ -1507,15 +1559,15 @@ bool Local_Network(Menu & menu, bool internet = false)
 				}
 				if (mode == 1 || probe.Connected) {
 					auto found = std::find(maps.begin(), maps.end(), probe.Map);
-					std::string mapName = coCommanders ? AndroidLanProbe::Campaign_Label(probe.Map) : found == maps.end() ? probe.Map : names[size_t(found - maps.begin())];
+					std::string mapName = coCommanders && !sharedAI ? AndroidLanProbe::Campaign_Label(probe.Map) : found == maps.end() ? probe.Map : names[size_t(found - maps.begin())];
 					if (campaignMission && campaignMission->Firestorm) mapName = "FS " + mapName;
 					choices.insert(choices.end(), {{2, "Profile: " + player, 110, 274, 205, !probe.Starting()},
-						{3, coCommanders ? (nodMission ? "Side: Shared Nod" : "Side: Shared GDI") : "Side: " + sides[side], 325, 274, 205, !probe.Starting() && !coCommanders},
-						{13, coCommanders ? "Team: Co-Commanders" : "Team: " + Lobby_Team(probe.Local.Team), 110, 308, 205, !probe.Starting() && !coCommanders},
+						{3, sharedAI ? "Shared: "+(mode==1?probe.Local.Side:probe.Remote.Side) : coCommanders ? (nodMission ? "Side: Shared Nod" : "Side: Shared GDI") : "Side: " + sides[side], 325, 274, 205, !probe.Starting() && (!coCommanders || (sharedAI && mode==1))},
+						{13, sharedAI ? aiName : coCommanders ? "Team: Co-Commanders" : "Team: " + Lobby_Team(probe.Local.Team), 110, 308, 205, !probe.Starting() && !coCommanders},
 						{14, std::string("Colour: ") + Lobby_Colours[probe.Local.Colour], 325, 308, 205, !probe.Starting()},
 						{4, coCommanders ? mapName : "Map: " + mapName.substr(0, 14), 110, 342, 160, mode == 1 && !probe.Starting()},
 						{19, "Multiplayer Modes", 278, 342, 147, !probe.Starting()},
-						{7, "Game Rules", 433, 342, 97, !probe.Starting() && !coCommanders},
+						{7, "Game Rules", 433, 342, 97, !probe.Starting()},
 						{5, probe.Local.Ready ? "Not Ready" : "Ready", 110, 376, 200, probe.Connected && probe.Local.Available && probe.Compatible() && probe.Colours_Available() && !probe.Starting()},
 						{6, "Start Game", 330, 376, 200, mode == 1 && probe.Both_Ready() && !probe.Starting()}});
 				} else for (size_t i = 0; i < probe.Hosts.size(); ++i)
@@ -1598,26 +1650,49 @@ bool Local_Network(Menu & menu, bool internet = false)
 				int const chosen = menu.Show("Multiplayer Modes", {
 					{1, "Classic VS", 150, 185, 340, mode == 1},
 					{2, "Co-Commander", 150, 230, 340, mode == 1 && (gdiAvailable || nodAvailable)},
+                    {5, "Co-op Skirmish", 150, 275, 340, mode==1},
 					{3, "Back", 220, 390, 200}},
-					{coCommanders ? "Current mode: Co-Commander" : "Current mode: Classic VS",
+					{sharedAI ? "Current mode: Co-op Skirmish" : coCommanders ? "Current mode: Co-Commander" : "Current mode: Classic VS",
 						mode == 1 ? "Co-Commander: campaign missions for 2-4 players." : "The host chooses the mode."},
 					false, [&]() { tick(); return probe.Starting(); });
-				if (chosen == 2 && !coCommanders && !probe.Set_Map(gdiAvailable ? AndroidLanProbe::CO_COMMANDERS_MAP : AndroidLanProbe::CO_COMMANDERS_NOD_MAP, std::random_device{}(), 2)) {
+                if(chosen==5 && mode==1){
+                    if(probe.Roster().size()>4 || probe.Playing_Count()!=probe.Roster().size()){
+                        menu.Message("Co-op","Use up to four commanders without spectators.");continue;
+                    }
+                    if(!probe.Set_Map(maps[selected],std::random_device{}(),4))continue;
+                    AndroidLanProbe::MatchRules preset;
+                    preset.Flags &= ~AndroidLanProbe::MatchRules::Alliances;
+                    preset.Flags |= AndroidLanProbe::MatchRules::CoopSkirmish;
+                    probe.Set_Credits(10000);
+                    probe.Set_Rules(preset);
+                } else if (chosen == 2 && (!coCommanders || sharedAI) && !probe.Set_Map(gdiAvailable ? AndroidLanProbe::CO_COMMANDERS_MAP : AndroidLanProbe::CO_COMMANDERS_NOD_MAP, std::random_device{}(), 2)) {
 					menu.Message("Co-Commander", "Co-Commander supports up to four players without spectators.");
 				} else if (chosen == 1 && coCommanders) {
-					probe.Set_Map(maps[selected], std::random_device{}(), capacities[selected]);
+					if(probe.Set_Map(maps[selected], std::random_device{}(), capacities[selected]) && sharedAI)probe.Set_Rules({});
 				}
 			}
-			else if (result == 4 && mode == 1 && coCommanders) {
+			else if (result == 4 && mode == 1 && coCommanders && !sharedAI) {
 				auto const starting = [&]() { tick(); return probe.Starting(); };
 				while (!probe.Starting()) {
 					bool const firestormInstalled = Addon_Installed(ADDON_FIRESTORM);
-					int const faction = menu.Show("Select Campaign", {{1, "Tiberian Sun - GDI", 150, 125, 340},
-						{2, "Tiberian Sun - Nod", 150, 179, 340},
-						{3, "Firestorm - GDI", 150, 233, 340, firestormInstalled},
-						{4, "Firestorm - Nod", 150, 287, 340, firestormInstalled},
-						{5, "Back", 220, 390, 200}}, {}, false, starting);
-					if (faction < 1 || faction > 4) break;
+					auto checkpoint=Android_Commander_Checkpoint();
+                    int const faction = menu.Show("Select Campaign", {{1, "Tiberian Sun - GDI", 150, 116, 340},
+						{2, "Tiberian Sun - Nod", 150, 160, 340},
+						{3, "Firestorm - GDI", 150, 204, 340, firestormInstalled},
+						{4, "Firestorm - Nod", 150, 248, 340, firestormInstalled},
+                        {7,"Resume saved battle",110,292,420,Android_Commander_Resume_Setup(nullptr)},
+						{6,checkpoint.empty()?std::string("No checkpoint"):std::string("Restart - ")+AndroidLanProbe::Campaign_Label(checkpoint),110,338,420,!checkpoint.empty()},
+                        {5, "Back", 220, 390, 200}}, {"Resume requires matching saves on all devices."}, false, starting);
+                    if(faction==7){
+                        if(!Android_Commander_Resume_Setup(&probe))menu.Message("Battle","Could not open the local save.");
+                        break;
+                    }
+                    if(faction==6 && !checkpoint.empty()){
+                        if(campaignAvailable(checkpoint))probe.Set_Map(checkpoint,std::random_device{}(),4);
+                        else menu.Message("Checkpoint","Mission data is missing.");
+                        break;
+                    }
+                    if (faction < 1 || faction > 4) break;
 					bool const firestorm = faction >= 3;
 					bool const nod = faction % 2 == 0;
 					std::vector<std::string> missions;
@@ -1627,7 +1702,7 @@ bool Local_Network(Menu & menu, bool internet = false)
 					std::string const title = std::string(firestorm ? "Firestorm - " : "Tiberian Sun - ") + (nod ? "Nod" : "GDI");
 					auto const mission = Select_Campaign_Mission(menu, title.c_str(), missions, probe.Map, starting);
 					if (mission.empty()) continue;
-					if (probe.Map != mission) probe.Set_Map(mission, std::random_device{}(), 2);
+					if (probe.Map != mission || probe.Rules().Resuming()) probe.Set_Map(mission, std::random_device{}(), 2);
 					break;
 				}
 			}
@@ -1640,7 +1715,7 @@ bool Local_Network(Menu & menu, bool internet = false)
 					for (size_t i = page * pageSize; i < maps.size() && i < (page + 1) * pageSize; ++i) {
 						std::string const label = (i == selected ? "* " : "") + names[i].substr(0, 36);
 						mapChoices.push_back({firstMapChoice + int(i), label, 110, 115 + int(i % pageSize) * 44,
-							420, size_t(capacities[i]) >= probe.Playing_Count()});
+							420, size_t(capacities[i]) >= (sharedAI?2:probe.Playing_Count())});
 					}
 					mapChoices.insert(mapChoices.end(), {{1, "Previous", 110, 390, 125, page > 0},
 						{2, "Next", 257, 390, 125, (page + 1) * pageSize < maps.size()}, {3, "Back", 405, 390, 125}});
@@ -1652,7 +1727,7 @@ bool Local_Network(Menu & menu, bool internet = false)
 					if (choice >= firstMapChoice) {
 						size_t const index = choice - firstMapChoice;
 						if (index < maps.size() && index != selected
-							&& probe.Set_Map(maps[index], std::random_device{}(), capacities[index])) selected = index;
+							&& probe.Set_Map(maps[index], std::random_device{}(), sharedAI?4:capacities[index])) selected = index;
 					}
 					break;
 				}
@@ -2216,6 +2291,7 @@ void Controller_Controls(Menu & menu)
 	}
 }
 
+#include "battlefield_menu.inc"
 void Touch_Controls(Menu & menu)
 {
 	static char const * const placementNames[] = {"Hidden", "Bottom", "Top", "Split"};
@@ -2235,7 +2311,7 @@ void Touch_Controls(Menu & menu)
 			{12, std::string("Tactical shortcuts: ") + placementNames[AndroidControls.ShortcutPlacement.load()], 110, 306, 420},
 			{13, Toggle("Confirm Placement", AndroidControls.ConfirmPlacement.load()), 110, 346, 205},
 			{14, "Customize Shortcuts", 325, 346, 205},
-			{15, "Controller + Touch", 110, 386, 420},
+			{15, "Controller + Touch", 110, 386, 205},{16,"Battlefield 2.0",325,386,205},
 			{9, "Reset Controls", 110, 426, 205}, {10, "Back", 325, 426, 205}});
 		if (result == 1) {
 int const scheme = menu.Show("Control Schemes", {
@@ -2268,7 +2344,8 @@ if (result == 4) AndroidControls.EdgeScrolling = !AndroidControls.EdgeScrolling.
             if (!buttons.save(User_File_Write_Name("TACTICAL-CONTROLS.cfg")))
                 menu.Message("Tactical Buttons", "Could not save panel placement.");
         }
-		else if (result == 15) { Controller_Controls(menu); continue; }
+		else if (result == 16) { Battlefield_Menu(menu); continue; }
+        else if (result == 15) { Controller_Controls(menu); continue; }
 		else if (result == 13) AndroidControls.ConfirmPlacement = !AndroidControls.ConfirmPlacement.load();
 		else if (result == 14) {
 			int const action = menu.Show("Customize Shortcuts", {
@@ -2721,7 +2798,9 @@ bool Android_Co_Commander_Debrief(bool won)
 	Show_Mouse();
 	Menu menu;
 	std::vector<std::string> lines{"Co-Commanders"};
-	for (auto const & commander : commanders) if (!commander.empty()) lines.push_back(commander);
+	lines.push_back("Unit orders / Production orders / Units passed");
+    for(size_t i=0;i<commanders.size();++i)if(!commanders[i].empty())
+        lines.push_back(commanders[i].substr(0,20)+"   "+Android_Commander_Stats(int(i)));
 	lines.insert(lines.end(), {"", missionTime,
 		Lobby_Text("Credits remaining  ") + std::to_string(PlayerPtr->Available_Money()), "",
 		Lobby_Text("Allied losses  ") + std::to_string(alliedUnits) + Lobby_Text(" units, ") + std::to_string(alliedStructures) + Lobby_Text(" structures"),
@@ -2774,6 +2853,7 @@ int Android_Shell_Menu(char const * section, DynamicVectorClass<int> const & dis
 
 int Android_Main_Menu(void)
 {
+    route_ui::reset();
 	AndroidEditShortcuts = false;
 	static bool controls_loaded = false;
 	if (!controls_loaded) { Android_Load_Control_Settings();
@@ -2854,12 +2934,50 @@ int Android_Game_Options_Menu(void)
 			{5, "Delete Game", 195, 270, 250, present}, {6, "Abort Mission", 195, 316, 250}, {8, "About OpenTS-A", 195, 354, 250}, {7, "Resume Mission", 195, 390, 250}};
 		if (!solo) choices.erase(std::remove_if(choices.begin(), choices.end(), [](Choice const & c) { return c.ID == 2 || c.ID == 5; }), choices.end());
 		if (networkMatch) choices.insert(choices.begin() + 1, {9, "Chat", 0, 0, 0});
+        if(Android_LAN_Co_Commanders()){
+            for(auto& choice:choices){
+                if(choice.ID==3)choice={10,"Co-Commanders",0,0,0};
+                if(choice.ID==4)choice={11,"Save battle",0,0,0,!Android_Shared_Skirmish() && Session.Players.Count()>=2};
+                if(choice.ID==6 && Android_Commander_Guest())choice={12,"Leave team",0,0,0};
+            }
+        }
 		for (size_t i = 0; i < choices.size(); ++i) {
 			choices[i].X = 232; choices[i].Y = 130 + int(i) * 28; choices[i].Width = 176;
 		}
 		int const result = menu.Show("Options", choices, {}, true);
 		if (result == 1) Controls(menu);
 		else if (result == 2) Briefing(menu);
+        else if(result==12 && Android_Commander_Guest()){
+            if(menu.Confirm("Leave team?","Rejoining a running battle is unavailable.")){
+                Queue_Exit();LogicalSurface=previous;return IDCANCEL;
+            }
+        }
+        else if(result==11 && Android_LAN_Co_Commanders()){
+            Android_Commander_Request(7);LogicalSurface=previous;return IDOK;
+        }
+        else if(result==10 && Android_LAN_Co_Commanders()){
+            int local=Session.Local_Network_Player_ID();
+            bool away=Android_Commander_Away(local);
+            std::vector<Choice> tools={{10,"Ping next tap",110,146,204,!away},{11,"Extend line",326,146,204,!away},
+                {12,away?"Return to command":"Step back and watch",110,185,420}};
+            int y=226;
+            for(int slot=0;slot<4;++slot){
+                auto name=Android_Commander_Name(slot);
+                if(name.empty())continue;
+                bool self=false;
+                for(int i=0;i<Session.Players.Count();++i)
+                    if(Session.Players[i]->Player.ID==local && Session.Players[i]->Name[0]=='1'+slot)self=true;
+                tools.push_back({20+slot,(self?"You - ":"Pass units to ")+name+"  "+Android_Commander_Stats(slot),110,y,420,!self && !away && CurrentObject.Count()>0});
+                y+=38;
+            }
+            tools.push_back({1,"Back",220,390,200});
+            int action=menu.Show("Co-Commanders",tools,{"Ping, then extend your route with another tap.","Unit orders / Production orders / Units passed","Stay connected while watching."});
+            if(!GameActive || !Android_LAN_Co_Commanders())return IDOK;
+            if(action>=10 && action<=23){
+                Android_Commander_Request(action>=20?action-20:action-6);
+                LogicalSurface=previous;return IDOK;
+            }
+        }
 		else if (result == 8) About(menu);
 		else if (result == 9) {
 			int const action = menu.Show("Match Chat", {{1, "Write Message", 110, 155, 420},

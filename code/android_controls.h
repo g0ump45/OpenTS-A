@@ -1,4 +1,5 @@
 #pragma once
+#include "battlefield_preview.h"
 
 #ifdef __ANDROID__
 #include <atomic>
@@ -46,7 +47,7 @@ extern std::atomic<bool> AndroidMenuActive;
 extern std::atomic<bool> AndroidEditShortcuts;
 bool Android_Placement_Target_Ready();
 int Android_Production_Hold(int &left, int &top);
-void Android_Load_Control_Settings();
-bool Android_Save_Control_Settings();
+void Android_Load_Control_Settings(char const* fileName="ANDROID-CONTROLS.cfg");
+bool Android_Save_Control_Settings(char const* fileName="ANDROID-CONTROLS.cfg");
 void Android_Reset_Control_Settings();
 #endif

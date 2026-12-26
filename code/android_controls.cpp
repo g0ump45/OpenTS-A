@@ -30,10 +30,11 @@ void Android_Reset_Control_Settings()
 	AndroidControls.DoubleTapMilliseconds = 300;
 }
 
-void Android_Load_Control_Settings()
+void Android_Load_Control_Settings(char const* fileName)
 {
         Android_Reset_Control_Settings();
-        FILE * file = std::fopen(User_File_Write_Name("ANDROID-CONTROLS.cfg").c_str(), "r");
+        field2::persist(User_File_Write_Name(fileName)+std::string(".wheel"),false);
+        FILE * file = std::fopen(User_File_Write_Name(fileName).c_str(), "r");
         if (!file) return;
 
         int version = 0;
@@ -95,9 +96,9 @@ void Android_Load_Control_Settings()
         AndroidControls.DoubleTapMilliseconds = std::clamp(delay, 150, 500);
 }
 
-bool Android_Save_Control_Settings()
+bool Android_Save_Control_Settings(char const* fileName)
 {
-        std::string const path = User_File_Write_Name("ANDROID-CONTROLS.cfg");
+        std::string const path = User_File_Write_Name(fileName);
         std::string const temporary = path + ".tmp";
         FILE * file = std::fopen(temporary.c_str(), "w");
         if (!file) return false;
@@ -119,6 +120,6 @@ bool Android_Save_Control_Settings()
         written = std::fputc('\n', file) != EOF && written;
         bool const closed = std::fclose(file) == 0;
         if (!written || !closed) return false;
-        return std::rename(temporary.c_str(), path.c_str()) == 0;
+        return std::rename(temporary.c_str(), path.c_str()) == 0 && field2::persist(path+".wheel",true);
 }
 #endif

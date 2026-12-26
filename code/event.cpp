@@ -900,7 +900,12 @@ void EventClass::Execute(void)
 				Log_Event_Rejection(EventRejectReason::InvalidProductionSelector, Type, ID, Data.Specific.ID);
 				break;
 			}
-			house->Begin_Production(Data.Specific.Type, Data.Specific.ID);
+			#ifdef __ANDROID__
+            if(!Android_Commander_Production(ID,Data.Specific.Type,Data.Specific.ID))break;
+            if(house->Begin_Production(Data.Specific.Type,Data.Specific.ID)==PROD_OK)Android_Commander_Order(ID,1);
+#else
+            house->Begin_Production(Data.Specific.Type,Data.Specific.ID);
+#endif
 			break;
 
 		/*
@@ -970,7 +975,10 @@ void EventClass::Execute(void)
 			//		Data.MegaMission.Destination.As_TARGET());
 			//}
 			techno = Data.MegaMission.Whom.As_Techno();
-			if (techno != NULL && techno->IsActive && techno->Strength > 0 && !techno->IsInLimbo) {
+            if (techno != NULL && techno->IsActive && techno->Strength > 0 && !techno->IsInLimbo) {
+#ifdef __ANDROID__
+                Android_Commander_Order(ID,0);
+#endif
 
 				/*
 				**	Fetch a pointer to the object of the mission. If there is an error with
@@ -1404,7 +1412,17 @@ void EventClass::Execute(void)
 			}
 			break;
 
-		case COMMANDER_SELECT:
+		case COMMANDER_PASS_0: case COMMANDER_PASS_1: case COMMANDER_PASS_2: case COMMANDER_PASS_3:
+#ifdef __ANDROID__
+            Android_Commander_Apply(ID,Type,0,&Data.Target.Whom);
+#endif
+            break;
+        case COMMANDER_PING: case COMMANDER_LINE: case COMMANDER_DUTY:
+#ifdef __ANDROID__
+            Android_Commander_Apply(ID,Type,Data.General.Value,nullptr);
+#endif
+            break;
+        case COMMANDER_SELECT:
 		case COMMANDER_DESELECT:
 #ifdef __ANDROID__
 			Android_LAN_Apply_Selection(ID, Data.Target.Whom, Type == COMMANDER_SELECT);

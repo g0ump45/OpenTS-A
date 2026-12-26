@@ -1,4 +1,6 @@
 #pragma once
+#include <atomic>
+inline std::atomic<bool> AndroidRouteHover{false};
 #ifdef __ANDROID__
 #include <cstdint>
 class ShapeSet;

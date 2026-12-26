@@ -1990,6 +1990,16 @@ restart:
         **      Initialize the random number generator(s)
         */
         Init_Random();
+#ifdef __ANDROID__
+        if(Android_Commander_Resuming()){
+            if(!Android_Commander_Load()){
+                Android_LAN_Reset();
+                return false;
+            }
+            gameloaded=true;
+            Session.LoadGame=true;
+        }
+#endif
 
         /*
         **      Load the scenario.

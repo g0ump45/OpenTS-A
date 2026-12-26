@@ -14,6 +14,9 @@
 #include <string_view>
 #include "android_video.h"
 #include "android_cursor.h"
+#include "route_toolbar.h"
+#include "house.h"
+#include "waypoint.h"
 #include "android_controls.h"
 #include "android_lan_game.h"
 #include "android_relay_socket.h"
@@ -182,6 +185,16 @@ std::string Android_Room_Request(std::string const & method, std::string const &
     return result;
 }
 
+void Command_Feedback(){
+    if(!field2::haptic||!AndroidApp||!AndroidApp->activity)return;
+    auto a=AndroidApp->activity;JNIEnv* e=nullptr;
+    bool attach=a->vm->GetEnv((void**)&e,JNI_VERSION_1_6)!=JNI_OK;
+    if(attach&&a->vm->AttachCurrentThread(&e,nullptr)!=JNI_OK)return;
+    auto c=e->GetObjectClass(a->clazz);auto m=e->GetMethodID(c,"commandFeedback","()V");
+    if(m)e->CallVoidMethod(a->clazz,m);
+    if(e->ExceptionCheck())e->ExceptionClear();
+    e->DeleteLocalRef(c);if(attach)a->vm->DetachCurrentThread();
+}
 bool Android_Open_Updates() { return Android_Open_Activity("com.opents.game.UpdatesActivity"); }
 bool Android_Open_Game_Importer() { return Android_Open_Activity("com.opents.game.GameFilesActivity"); }
 bool Android_Open_Connection_Help() { return Android_Open_Activity("com.opents.game.ConnectionHelpActivity"); }
@@ -208,8 +221,32 @@ static void Android_Flush_Tap()
 {
     if (!AndroidPendingTap) return;
     AndroidPendingTap = false;
-    int const x = AndroidPendingTapX;
-    int const y = AndroidPendingTapY;
+    int x = AndroidPendingTapX, y = AndroidPendingTapY;
+    // Snap only a completed touch tap. Leave drags, mouse aiming and sidebar taps alone.
+    if (ScenarioActive && TacticalMap && PlayerPtr && !AndroidMenuActive.load() && !Movie_Is_Playing()
+        && !Map.PendingObjectPtr && !Map.IsRepairMode && !Map.IsSellMode && !Map.IsPowerMode
+        && Map.IsTargettingMode==SUPER_NONE && x>=TacticalRect.X && x<TacticalRect.X+TacticalRect.Width
+        && y>=TacticalRect.Y && y<TacticalRect.Y+TacticalRect.Height) {
+        Point2D tap(x,y);
+        auto cell=TacticalMap->Pixel_To_Cell(tap);
+        if(!route_ui::hidden && Map.In_Radar(cell) && !PlayerPtr->Waypoint_At(cell)
+           && (Map.IsWaypointMode || !Map.Cell_Object(cell,tap))){
+            int best=24*24;
+            for(PathType p=PATH_FIRST;p<PATH_COUNT;p=PathType(int(p)+1)){
+                auto path=PlayerPtr->Paths[p];if(!path)continue;
+                for(int i=0;i<path->Waypoint_Count();++i){
+                    Point2D pt;
+                    if(!TacticalMap->Coord_To_Pixel(path->Get_Waypoint(i)->Location,pt))continue;
+                    pt+=TacticalRect.TopLeft;
+                    int dx=pt.X-tap.X,dy=pt.Y-tap.Y,d=dx*dx+dy*dy;
+                    if(d<best&&pt.X>=TacticalRect.X&&pt.X<TacticalRect.X+TacticalRect.Width
+                       &&pt.Y>=TacticalRect.Y&&pt.Y<TacticalRect.Y+TacticalRect.Height){
+                        best=d;x=pt.X;y=pt.Y;
+                    }
+                }
+            }
+        }
+    }
     Keyboard->Set_Mouse_Position(x, y);
     Keyboard->AndroidTouchX = x;
     Keyboard->AndroidTouchY = y;
@@ -242,6 +279,29 @@ static bool Android_Shortcut_Touch(touch_shortcuts::Phase phase, int x, int y, i
 {
     using namespace touch_shortcuts;
     static bool donePressed = false;
+    if(!ScenarioActive||AndroidMenuActive.load()||Movie_Is_Playing()||Map.PendingObjectPtr)field2::reset();
+    auto& bar=route_ui::bar;
+    static bool routeTouch=false;
+    if(phase==Phase::Down)routeTouch=bar.visible&&Map.IsWaypointMode&&bar.down(x,y);
+    if(routeTouch){
+        if(phase==Phase::Up){bar.up(x,y);routeTouch=false;}
+        if(phase==Phase::Extra||phase==Phase::Cancel){bar.pressed=route_ui::None;if(phase==Phase::Cancel)routeTouch=false;}
+        return true;
+    }
+    if(field2::open||field2::line||field2::consume){
+        using namespace field2;
+        if(phase==Phase::Cancel||phase==Phase::Extra){reset();return true;}
+        if(phase==Phase::Down){x0=x;field2::y0=y;drag=true;}
+        x1=x;field2::y1=y;
+        if(phase==Phase::Up){
+            if(drag&&open){
+                if(abs(x-cx)<34&&abs(y-cy)<18&&abs(x0-cx)<34&&abs(field2::y0-cy)<18)pending="@Visibility";
+                for(int i=0;i<8;i++)if(abs(x-cx-dx[i])<35&&abs(y-cy-dy[i])<20)pending=orders[slots[i]];
+            }else if(drag&&line&&abs(x1-x0)+abs(field2::y1-field2::y0)>16)pending="@Form";
+            drag=open=line=consume=false;
+        }
+        return true;
+    }
     bool const edit = AndroidEditShortcuts.load() && ScenarioActive && !AndroidMenuActive.load()
         && !Movie_Is_Playing() && GameInFocus;
     if (phase == Phase::Down) donePressed = edit && Android_Touch_Action_Hit(x, y);
@@ -1241,7 +1301,7 @@ static int32_t Handle_Input(struct android_app * app, AInputEvent * event)
                     bool const battlefield = !AndroidMenuActive.load() && ScenarioActive && TacticalMap != nullptr &&
                         screen_x >= TacticalRect.X && screen_x < TacticalRect.X + TacticalRect.Width &&
                         screen_y >= TacticalRect.Y && screen_y < TacticalRect.Y + TacticalRect.Height;
-                    if (!battlefield) Android_Flush_Tap();
+                    if (!battlefield || Map.IsWaypointMode) Android_Flush_Tap();
 
                     AndroidLastTapTime = AMotionEvent_getEventTime(event);
                     AndroidLastTapX = x;

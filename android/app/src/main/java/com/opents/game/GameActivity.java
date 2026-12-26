@@ -123,6 +123,10 @@ public class GameActivity extends NativeActivity {
         return super.dispatchKeyEvent(event);
     }
     @Override public void onBackPressed() { requestGameOptions(); }
+    public void commandFeedback() {
+        runOnUiThread(() -> getWindow().getDecorView().performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY));
+    }
+
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         if (Build.VERSION.SDK_INT >= 33) {

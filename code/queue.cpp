@@ -483,7 +483,7 @@ bool Queue_Options(void)
  *=========================================================================*/
 bool Queue_Exit(void)
 {
-	OutList.push_back(EventClass(PlayerPtr->HeapID, EventClass::EXIT));
+	OutList.push_back(EventClass(Session.Local_Network_Player_ID(), EventClass::EXIT));
 	return(true);
 
 }		/* end of Queue_Exit */
@@ -3469,7 +3469,10 @@ static int Execute_DoList(int max_houses, HousesType base_house,
 				continue;
 			}
 
-			DebugString("Player %s (house %d) has gone out of sync on frame %d\n",
+			DebugString("SYNC_MISMATCH detected=%d compared=%d peer=%d local=%08x remote=%08x\n",
+                Frame, DoList[j].Frame - DoList[j].Data.FrameInfo.Delay, DoList[j].ID,
+                CRC[index], DoList[j].Data.FrameInfo.CRC);
+            DebugString("Player %s (house %d) has gone out of sync on frame %d\n",
 				hptr->IniName.c_str(), DoList[j].ID, Frame);
 			Sync_Mark_Out_Of_Sync(DoList[j].ID);
 
@@ -3954,6 +3957,7 @@ static void Compute_Game_CRC(void)
 	ObjectClass *objp;
 
 	GameCRC = 0;
+    unsigned stages[5]{};
 	//------------------------------------------------------------------------
 	// Infantry
 	//------------------------------------------------------------------------
@@ -3965,6 +3969,7 @@ static void Compute_Game_CRC(void)
 	//------------------------------------------------------------------------
 	// Units
 	//------------------------------------------------------------------------
+	stages[0] = GameCRC;
 	for (i = 0; i < Units.Count(); i++) {
 		unitp = (UnitClass *)Units[i];
 		Add_CRC (&GameCRC, (int)unitp->PositionCoord.As_Int() + (int)unitp->PrimaryFacing.Current().As_Dir256() +
@@ -3974,6 +3979,7 @@ static void Compute_Game_CRC(void)
 	//------------------------------------------------------------------------
 	// Buildings
 	//------------------------------------------------------------------------
+	stages[1] = GameCRC;
 	for (i = 0; i < Buildings.Count(); i++) {
 		bldgp = (BuildingClass *)Buildings[i];
 		Add_CRC (&GameCRC, (int)bldgp->PositionCoord.As_Int() + (int)bldgp->PrimaryFacing.Current().As_Dir256());
@@ -3982,6 +3988,7 @@ static void Compute_Game_CRC(void)
 	//------------------------------------------------------------------------
 	// Map Layers
 	//------------------------------------------------------------------------
+	stages[2] = GameCRC;
 	for (i = 0; i < LAYER_COUNT; i++) {
 		for (j = 0; j < Map.Layer[i].Count(); j++) {
 			objp = Map.Layer[i][j];
@@ -3995,6 +4002,7 @@ static void Compute_Game_CRC(void)
 	//------------------------------------------------------------------------
 	// Logic Layers
 	//------------------------------------------------------------------------
+	stages[3] = GameCRC;
 	for (i = 0; i < Logic.Count(); i++) {
 		objp = Logic[i];
 		if (objp->RTTI == RTTI_ANIM && objp->Fetch_ID() == -2) {
@@ -4006,6 +4014,7 @@ static void Compute_Game_CRC(void)
 	//------------------------------------------------------------------------
 	//	A random #
 	//------------------------------------------------------------------------
+	stages[4] = GameCRC;
 	Add_CRC(&GameCRC, Scen->RandomNumber);
 	if ((Session.Type == GAME_IPX || Session.Type == GAME_INTERNET) && (Frame < 16 || Frame % 32 == 0)) {
 		DebugString("NET_STATE frame=%d crc=%08x infantry=%d units=%d buildings=%d logic=%d rng=%d/%d\n",
@@ -4014,6 +4023,12 @@ static void Compute_Game_CRC(void)
 	}
 
 
+
+    if ((Session.Type == GAME_IPX || Session.Type == GAME_INTERNET) && (Frame < 8 || Frame % 64 == 0)) {
+        DebugString("SYNC_STAGES frame=%d infantry=%08x units=%08x buildings=%08x layers=%08x logic=%08x final=%08x rng=%d/%d\n",
+            Frame, stages[0], stages[1], stages[2], stages[3], stages[4], GameCRC,
+            Scen->RandomNumber.Index_1(), Scen->RandomNumber.Index_2());
+    }
 }	/* end of Compute_Game_CRC */
 
 

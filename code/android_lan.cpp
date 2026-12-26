@@ -222,6 +222,22 @@ bool AndroidLanProbe::Peer_Camera(size_t slot, Camera & camera, DragBox * drag) 
 	return true;
 }
 
+bool AndroidLanProbe::Leave_Commander(size_t slot)
+{
+    if(!Launch_Ready() || !Is_Co_Commanders() || !slot || slot==Slot || slot>=MAX_COMMANDERS)return false;
+    if(Hosting){
+        auto member=std::find_if(Guests.begin(),Guests.end(),[&](auto const& g){return g.SeatInfo.Slot==slot;});
+        if(member==Guests.end())return false;
+        Guests.erase(member);
+    }else{
+        auto member=std::find_if(HostRoster.begin(),HostRoster.end(),[&](auto const& p){return p.Slot==slot;});
+        if(member==HostRoster.end())return false;
+        HostRoster.erase(member);
+    }
+    RemoteCameras[slot]={};
+    return true;
+}
+
 void AndroidLanProbe::Send_Commander_Presence(bool foreground)
 {
 	if (!Launch_Ready()) return;
@@ -515,7 +531,10 @@ bool AndroidLanProbe::Set_Map(std::string const & map, uint32_t seed, size_t cap
 		capacity = MAX_COMMANDERS;
 	}
 	if (!Hosting || capacity < 2 || capacity > MAX_SEATS || capacity < Playing_Count() || !Valid_Text(map, 64)) return false;
-	if (Map != map || Seed != seed) {
+	if (Map != map || Seed != seed || Capacity != capacity) {
+        Ruleset.Flags &= ~MatchRules::ResumeBattle;
+        if (Ruleset.Assigned() && !Ruleset.Shared_AI() && !Campaign_Scenario(map)) Ruleset={};
+        if ((Ruleset.Shared_AI() && Campaign_Scenario(map))) { Ruleset={}; Credits=10000; }
 		if (Map != map) {
 			Local.Spawn = -1;
 			for (auto & guest : Guests) guest.SeatInfo.Info.Spawn = -1;
@@ -540,14 +559,15 @@ bool AndroidLanProbe::Set_Credits(uint32_t credits)
 
 bool AndroidLanProbe::MatchRules::Valid() const
 {
-	constexpr uint32_t supportedFlags = (NoBuildingPastMiddle << 1) - 1;
+    constexpr uint32_t supportedFlags = ((NoBuildingPastMiddle << 1) - 1) | CoopSkirmish | ResumeBattle | Responsibilities;
+    if (Shared_AI() && (Resuming() || !(Flags & Bases))) return false;
 	return !(Flags & ~supportedFlags) && Units <= 9 && ((Flags & Bases) || Units >= 1) && Speed <= 6 && Tech >= 1 && Tech <= 10
-		&& (TruceMinutes == 0 || TruceMinutes == 3 || TruceMinutes == 5 || TruceMinutes == 10 || TruceMinutes == 15);
+		&& (Assigned() || TruceMinutes == 0 || TruceMinutes == 3 || TruceMinutes == 5 || TruceMinutes == 10 || TruceMinutes == 15);
 }
 
 bool AndroidLanProbe::Set_Rules(MatchRules const & rules)
 {
-	if (!Hosting || Starting() || !rules.Valid()) return false;
+	if (!Hosting || Starting() || !rules.Valid() || ((rules.Resuming() || rules.Assigned()) && !rules.Shared_AI() && !Campaign_Scenario(Map))) return false;
 	if (!(Ruleset == rules)) {
 		Ruleset = rules;
 		Invalidate();
@@ -652,7 +672,8 @@ size_t AndroidLanProbe::Playing_Count() const
 bool AndroidLanProbe::Valid_Player_Count() const
 {
 	size_t const players = Playing_Count();
-	if (Is_Co_Commanders()) return players >= 2 && players <= MAX_COMMANDERS && players == Roster().size();
+    if (Ruleset.Shared_AI() && (Campaign_Scenario(Map) || Capacity!=MAX_COMMANDERS)) return false;
+    if (Is_Co_Commanders()) return players >= 2 && players <= MAX_COMMANDERS && players == Roster().size();
 	return players >= 2 && players <= Capacity;
 }
 
@@ -770,7 +791,8 @@ void AndroidLanProbe::Receive_Lobby(unsigned char const * bytes, Guest * guest)
 		|| !Read_Text(bytes + 78, 64, map) || !Read_Profile(bytes + 176, player.Profile)) return;
 	MatchRules const rules{Read32(bytes + RULES_OFFSET), bytes[RULES_OFFSET + 4], bytes[RULES_OFFSET + 5],
 		bytes[RULES_OFFSET + 6], bytes[RULES_OFFSET + 7]};
-	if (!rules.Valid() || bytes[RULES_OFFSET - 1] > MAX_SEATS) return;
+	if ((rules.Resuming() || rules.Assigned()) && !rules.Shared_AI() && !Campaign_Scenario(map))return;
+    if (!rules.Valid() || bytes[RULES_OFFSET - 1] > MAX_SEATS) return;
 	if (!ContinuationMaps.empty() && std::find(ContinuationMaps.begin(), ContinuationMaps.end(), map) == ContinuationMaps.end()) return;
 	player.Spawn = player.Team == SPECTATOR ? -1 : int(bytes[RULES_OFFSET - 1]) - 1;
 	uint32_t const revision = Read32(bytes + 12), sequence = Read32(bytes + 16);

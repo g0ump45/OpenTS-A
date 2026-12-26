@@ -74,6 +74,7 @@
 
 #include "german_display.h"
 #include "always.h"
+#include "battlefield_preview.h"
 #include "android_lan_game.h"
 #include "dbgprint.h"
 
@@ -2546,6 +2547,7 @@ int SidebarClass::StripClass::SelectClass::Action(unsigned flags, KeyNumType & k
 						produce = true;
 					}
 					if (produce) {
+                        for(int n=0;n<(otype==RTTI_BUILDINGTYPE?1:field2::batch);++n)
 						OutList.push_back(EventClass(PlayerPtr->HeapID, EventClass::PRODUCE, otype, oid));
 					}
 				}

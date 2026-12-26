@@ -16,6 +16,9 @@
 #endif
 #include "always.h"
 #ifdef __ANDROID__
+#include "route_toolbar.h"
+#endif
+#ifdef __ANDROID__
 #include "techno.h"
 #include "_keyboar.h"
 #include "keyboard.h"
@@ -3146,7 +3149,8 @@ void Tactical::Draw_Rubber_Band(void)
 {
 #ifdef __ANDROID__
 	if (Android_LAN_Co_Commanders()) {
-		AndroidLanProbe::DragBox local{}, peer{};
+		Android_Commander_Draw(TacPixelX,TacPixelY);
+        AndroidLanProbe::DragBox local{}, peer{};
 		if (RubberBandStart != Point2D(0, 0)) {
 			local = {TacPixelX + RubberBandStart.X, TacPixelY + RubberBandStart.Y,
 				TacPixelX + RubberBandEnd.X, TacPixelY + RubberBandEnd.Y};
@@ -3588,8 +3592,22 @@ static bool Draw_WaypointPoint_Line_Style[8] = {
 /// <param name="inshroud">Draw the waypoints under shroud rather than the visible ones?</param>
 void Tactical::Draw_Waypoints(bool inshroud)
 {
+#ifdef __ANDROID__
+    if(route_ui::hidden)return;
+#endif
 	int phase = (0x7FFFFFFF - Frame) % TICKS_PER_SECOND;
 	int frame = Map.Get_Mouse_Start_Frame(MOUSE_WAYPOINT);
+#ifdef __ANDROID__
+    bool guide = false;
+    if (Keyboard && !Keyboard->AndroidMousePresent.load() && !Map.IsWaypointMode &&
+        !Map.PendingObjectPtr && !Map.IsSellMode && !Map.IsRepairMode && !Map.IsPowerMode &&
+        Map.IsTargettingMode == SUPER_NONE && !Scen->IsInputLocked) {
+        for (int i=0; i<CurrentObject.Count() && !guide; ++i) {
+            auto* unit=dynamic_cast<TechnoClass*>(CurrentObject[i]);
+            guide=unit && unit->House && unit->House->Is_Player_Control() && unit->Can_Player_Move();
+        }
+    }
+#endif
 	frame += WaypointAnimCounter % Map.Get_Mouse_Frame_Count(MOUSE_WAYPOINT);
 
 	if (Debug_Map) {
@@ -3640,6 +3658,19 @@ void Tactical::Draw_Waypoints(bool inshroud)
 
 			if (onscreen) {
 				Point2D cursor(pixel.X, pixel.Y - (TacticalRect.Y + 1));
+#ifdef __ANDROID__
+                if (guide) {
+                    int radius = 14 + std::abs(Frame % TICKS_PER_SECOND - TICKS_PER_SECOND/2)*10/TICKS_PER_SECOND;
+                    for (int sx : {-1,1}) for (int sy : {-1,1}) {
+                        for (int d=1; d>=0; --d) {
+                            int colour=d?DSurface::Build_Hicolor_Pixel(0,25,0):DSurface::Build_Hicolor_Pixel(88,255,94);
+                            Point2D corner(pixel.X+sx*(radius+d),pixel.Y-1+sy*(radius+d));
+                            LogicalSurface->Draw_Line(TacticalRect,corner,Point2D(corner.X-sx*6,corner.Y),colour);
+                            LogicalSurface->Draw_Line(TacticalRect,corner,Point2D(corner.X,corner.Y-sy*6),colour);
+                        }
+                    }
+                }
+#endif
 				Draw_Shape(*LogicalSurface, *MouseDrawer, mouseshapes, frame, cursor, TacticalRect, (ShapeFlags_Type)(SHAPE_CENTER | SHAPE_WIN_REL));
 
 				static char buffer[4];
@@ -3659,8 +3690,26 @@ void Tactical::Draw_Waypoints(bool inshroud)
 
 				if (Clip_Line_To_Rect(pixel, nextpixel, TacticalRect)) {
 					unsigned color = MouseDrawer->Convert_Pixel(3);
-					if (path == PlayerPtr->SelectedPath) {
-						phase = LogicalSurface->Draw_Masked_Dashed_Line(pixel, nextpixel, color, Draw_WaypointPoint_Line_Style, phase, inshroud);
+					#ifdef __ANDROID__
+                    if(PlayerPtr->Paths[path]->Current_Waypoint()>=0){
+                        // Animate along the clipped segment in travel order, including the closing leg.
+                        const int dx=nextpixel.X-pixel.X,dy=nextpixel.Y-pixel.Y;
+                        int length=std::max(std::abs(dx),std::abs(dy));
+                        auto green=DSurface::Build_Hicolor_Pixel(82,235,116);
+                        LogicalSurface->Draw_Masked_Line(pixel,nextpixel,green,inshroud);
+                        for(int t=9+(Frame%24)*3;t<length-8;t+=72){
+                            Point2D tip(pixel.X+dx*t/length,pixel.Y+dy*t/length);
+                            for(int side:{-1,1}){
+                                Point2D tail(tip.X-(8*dx+side*5*dy)/length,tip.Y-(8*dy-side*5*dx)/length);
+                                auto end=tip;
+                                if(Clip_Line_To_Rect(tail,end,TacticalRect))
+                                    LogicalSurface->Draw_Masked_Line(tail,end,DSurface::Build_Hicolor_Pixel(227,255,137),inshroud);
+                            }
+                        }
+                    }else
+#endif
+                    if (path == PlayerPtr->SelectedPath) {
+                        phase = LogicalSurface->Draw_Masked_Dashed_Line(pixel, nextpixel, color, Draw_WaypointPoint_Line_Style, phase, inshroud);
 					} else {
 						LogicalSurface->Draw_Masked_Line(pixel, nextpixel, color, inshroud);
 					}

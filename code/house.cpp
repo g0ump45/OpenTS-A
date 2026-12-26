@@ -8251,7 +8251,7 @@ void HouseClass::Update_Factories(RTTIType rtti)
 	};
 #ifdef __ANDROID__
 	if (Android_LAN_Co_Commanders() && this == PlayerPtr) {
-		for (int sender : {-2, 0, 1}) {
+		for (int sender : {-2, 0, 1, 2, 3}) {
 			AndroidProductionScope scope(sender);
 			FactoryClass * factory = nullptr;
 			if (sender == -2) update(Fetch_Factory(rtti));

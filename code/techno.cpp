@@ -3463,8 +3463,12 @@ bool TechnoClass::Select(void)
 		**	Speak a confirmation of selection.
 		*/
 		if (House->Is_Player_Control() && AllowVoice) {
-			if (Tag != NULL) {
-				Tag->Spring(TEVENT_SELECTED, this);
+			if (Tag != NULL
+#if defined(__ANDROID__) || defined(OPENTS_PORTMASTER)
+                && !(Android_LAN_Co_Commanders() && House == PlayerPtr)
+#endif
+            ) {
+                Tag->Spring(TEVENT_SELECTED, this);
 			}
 			Response_Select();
 		}

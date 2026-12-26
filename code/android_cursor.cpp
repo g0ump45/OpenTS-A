@@ -65,6 +65,25 @@ void Android_Cursor_Draw(std::uint16_t * pixels, int stride, int width, int heig
     int const draw_height = std::max(1, cursor_height * scaled_height / game_height);
     auto const * palette = static_cast<unsigned short const *>(MouseDrawer->Get_Translate_Table());
     if (!palette) return;
+    if (custom && AndroidRouteHover.load()) {
+        using namespace std::chrono;
+        const int tick = int(duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count() % 900);
+        const int scale = std::clamp(scaled_height * 2 / game_height, 2, 8);
+        const int radius = scale * (30 + std::abs(tick - 450) / 50) / 2;
+        const int cx = Keyboard->AndroidPointerWindowX.load(), cy = Keyboard->AndroidPointerWindowY.load();
+        for (int sx : {-1,1}) for (int sy : {-1,1}) {
+            for (int border = 1; border >= 0; --border) {
+                for (int i = -border; i < scale*5+border; ++i)
+                    for (int j = -border; j < scale+border; ++j)
+                        for (bool vertical : {false,true}) {
+                            int x = cx + sx*(radius-(vertical?j:i));
+                            int y = cy + sy*(radius-(vertical?i:j));
+                            if (x>=0 && x<width && y>=0 && y<height)
+                                pixels[y*stride+x] = border ? 0x0020 : 0x57eb;
+                        }
+            }
+        }
+    }
     android_pointer::draw_cursor(pixels, stride, width, height, cursor_indices.data(),
         cursor_width, cursor_height, palette, left, top, draw_width, draw_height);
 }

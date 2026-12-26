@@ -85,6 +85,9 @@
 
 #include "german_display.h"
 #include "always.h"
+#ifdef __ANDROID__
+#include "route_toolbar.h"
+#endif
 
 #include "display.h"
 
@@ -100,6 +103,7 @@
 #include "_rules.h"
 #include "_surface.h"
 #include "_tactica.h"
+#include "android_lan_game.h"
 #include "_tooltip.h"
 #include "_zbuffer.h"
 #include "airctype.h"
@@ -2279,6 +2283,12 @@ void Bandbox_Selection_Callback(ObjectClass *object);
  *=============================================================================================*/
 void DisplayClass::Mouse_Left_Release(Coord const & coord, Cell const & cell, ObjectClass * object, ActionType action, bool wsmall)
 {
+#ifdef __ANDROID__
+    if(Android_LAN_Co_Commanders() && TacticalMap){
+        auto p=TacticalMap->Coord_To_Pixel_Absolute(coord);
+        if(Android_Commander_Mark(p.X,p.Y))return;
+    }
+#endif
 	if (object != NULL && ScenarioActive && GameActive && !Debug_Map && object->Visual_Character() == VISUAL_HIDDEN) {
 		object = NULL;
 	}
@@ -2713,7 +2723,13 @@ void DisplayClass::Sell_Mode_Control(int control)
 /// started?</param>
 void DisplayClass::Waypoint_Mode_Control(int control, bool edit_selected_path)
 {
-	bool mode = IsWaypointMode;
+	#ifdef __ANDROID__
+    if(control!=0&&route_ui::hidden){
+        route_ui::hidden=false;
+        Map.Flag_To_Redraw(GS_REDRAW_ALL);
+    }
+#endif
+    bool mode = IsWaypointMode;
 	switch (control) {
 		case 0:
 			mode = false;
@@ -3948,7 +3964,11 @@ void DisplayClass::Active_Click(ObjectClass * object, Cell cell, ActionType acti
 	}
 
 	cell = Map.Clip_To_Map(cell);
-	WaypointClass * waypoint = PlayerPtr->Waypoint_At(cell);
+	WaypointClass * waypoint =
+#ifdef __ANDROID__
+        route_ui::hidden ? nullptr :
+#endif
+        PlayerPtr->Waypoint_At(cell);
 	if (waypoint != NULL) {
 		PlayerPtr->Fetch_Waypoint_Data(waypoint, waypoint_path, waypoint_id);
 	}
@@ -4149,8 +4169,11 @@ void DisplayClass::Active_Click(ObjectClass * object, Cell cell, ActionType acti
 /// original action is returned unchanged.</returns>
 ActionType DisplayClass::Action_To_Waypoint_Action(ActionType action, Cell const & cell)
 {
-	if (PlayerPtr->Waypoint_At(cell) != NULL) {
-		switch (action) {
+	#ifdef __ANDROID__
+    if(route_ui::hidden)return action;
+#endif
+    if (PlayerPtr->Waypoint_At(cell) != NULL) {
+        switch (action) {
 			case ACTION_MOVE:
 			case ACTION_NOMOVE:
 				return(ACTION_FOLLOW_WAYPOINT);
