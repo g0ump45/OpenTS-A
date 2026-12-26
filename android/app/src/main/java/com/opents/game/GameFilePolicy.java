@@ -84,6 +84,30 @@ public final class GameFilePolicy {
         return 2;
     }
 
+    static final class ManualImport implements Closeable {
+        private final File destination, pending;
+        private boolean created, copied;
+
+        ManualImport(File destination, String markerName) {
+            this.destination = destination;
+            pending = new File(destination, markerName);
+        }
+
+        long copy(InputStream source, String name, long remaining) throws IOException {
+            if (!pending.isFile()) {
+                if (!pending.createNewFile()) throw new IOException("Cannot mark game-file import as pending.");
+                created = true;
+            }
+            long written = copyAtomic(source, destination, name, remaining);
+            copied = true;
+            return written;
+        }
+
+        @Override public void close() throws IOException {
+            if (created && !copied) Files.deleteIfExists(pending.toPath());
+        }
+    }
+
     public static long copyAtomic(InputStream source, File directory, String name, long remaining) throws IOException {
         if (!name.equals(destinationName(name))) throw new IOException("Invalid game-data filename.");
         File temp = File.createTempFile(".opents-import-", ".tmp", directory);

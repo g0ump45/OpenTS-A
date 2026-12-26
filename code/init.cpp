@@ -103,6 +103,7 @@
 #include "ccfile.h"
 #include "language_rules_compat.h"
 #include "cctooltip.h"
+#include "android_objectives.h"
 #include "cell.h"
 #include "chat.h"
 #include "command.h"
@@ -202,6 +203,7 @@
 #include "scrnsel.hh"
 
 #include <algorithm>
+#include <climits>
 #include <conio.h>
 #include <ctime>
 #include <dos.h>
@@ -2786,13 +2788,14 @@ static bool Init_One_Time_Systems(void)
  *=============================================================================================*/
 static bool Init_Fonts(void)
 {
-        const void * ptr;
-
 #ifdef __ANDROID__
         // Android: try MFCD first, then loose file fopen fallback
-        auto LoadFontFile = [](const char* name) -> const void* {
-                const void* p = MFCD::Retrieve(name);
-                if (p) return p;
+        auto LoadFontFile = [](const char* name, bool outlined = false) -> FontClass * {
+                void * data = nullptr;
+                int size = 0;
+                if (MFCD::Offset(name, &data, nullptr, nullptr, &size) && data && size >= 14) {
+                        return new WWFontClass(data, outlined, 0, static_cast<std::size_t>(size));
+                }
                 // Try loose file via RawFileClass / fopen
                 FILE* f = fopen(name, "rb");
                 if (!f) {
@@ -2806,49 +2809,51 @@ static bool Init_Fonts(void)
                         fseek(f, 0, SEEK_END);
                         long sz = ftell(f);
                         fseek(f, 0, SEEK_SET);
-                        char* buf = new char[sz];
-                        fread(buf, 1, sz, f);
+                        if (sz < 14 || sz > 65535) {
+                                fclose(f);
+                                return nullptr;
+                        }
+                        auto * buf = new unsigned char[sz];
+                        auto amount = fread(buf, 1, sz, f);
                         fclose(f);
+                        if (amount != static_cast<std::size_t>(sz)) {
+                                delete[] buf;
+                                return nullptr;
+                        }
                         DebugString(" %s loaded as loose file (%ld bytes)\n", name, sz);
-                        return buf;
+                        return new WWFontClass(buf, outlined, 0, amount);
                 }
                 return nullptr;
         };
 
-        ptr = LoadFontFile("12METFNT.FNT");
-        if (ptr == NULL) { DebugString(" 12METFNT.FNT not found\n"); return(false); }
-        Metal12FontPtr = new WWFontClass(ptr);
+        Metal12FontPtr = LoadFontFile("12METFNT.FNT");
+        if (!Metal12FontPtr) { DebugString(" 12METFNT.FNT not found\n"); return(false); }
         Metal12FontPtr->Set_XSpacing(1);
-        DebugString(" WWFontClass: %d glyphs\n", 219);
 
-        ptr = LoadFontFile("KIA6PT.FNT");
-        if (ptr == NULL) return(false);
-        MapFontPtr = new WWFontClass(ptr);
+        MapFontPtr = LoadFontFile("KIA6PT.FNT");
+        if (!MapFontPtr) return(false);
         MapFontPtr->Set_XSpacing(1);
 
-        ptr = LoadFontFile("6POINT.FNT");
-        if (ptr == NULL) return(false);
-        Font6Ptr = new WWFontClass(ptr, true);
+        Font6Ptr = LoadFontFile("6POINT.FNT", true);
+        if (!Font6Ptr) return(false);
         Font6Ptr->Set_XSpacing(1);
 
-        ptr = LoadFontFile("EDITFNT.FNT");
-        if (ptr == NULL) return(false);
-        EditorFont = new WWFontClass(ptr, true);
+        EditorFont = LoadFontFile("EDITFNT.FNT", true);
+        if (!EditorFont) return(false);
         EditorFont->Set_XSpacing(1);
 
-        ptr = LoadFontFile("8POINT.FNT");
-        if (ptr == NULL) return(false);
-        Font8Ptr = new WWFontClass(ptr, true);
+        Font8Ptr = LoadFontFile("8POINT.FNT", true);
+        if (!Font8Ptr) return(false);
         Font8Ptr->Set_XSpacing(1);
 
-        ptr = LoadFontFile("GRAD6FNT.FNT");
-        if (ptr == NULL) return(false);
-        GradFont6Ptr = new WWFontClass(ptr, true);
+        GradFont6Ptr = LoadFontFile("GRAD6FNT.FNT", true);
+        if (!GradFont6Ptr) return(false);
         GradFont6Ptr->Set_XSpacing(2);
 
         DebugString(" Fonts loaded on Android\n");
         return(true);
 #else
+        const void * ptr;
         ptr = MFCD::Retrieve("12METFNT.FNT");
         if (ptr == NULL) { return(false); }
         Metal12FontPtr = new WWFontClass(ptr);
@@ -2942,7 +2947,8 @@ static void Init_Expand_Mixfiles(void)
                 // inside another archive.
 #ifdef __ANDROID__
                 try {
-                        // Android: only load if loose file exists via fopen and size sane, skip bad_alloc crashes
+                        // Only register loose expansion files. Large Russian
+                        // movie packs are streamed, with bounded MIX offsets.
                         FILE* f = fopen(name, "rb");
                         if (!f) {
                                 char lower[64];
@@ -2952,15 +2958,20 @@ static void Init_Expand_Mixfiles(void)
                                 f = fopen(lower, "rb");
                         }
                         if (!f) continue;
-                        fseek(f, 0, SEEK_END);
-                        long sz = ftell(f);
+                        long sz = fseek(f, 0, SEEK_END) == 0 ? ftell(f) : -1;
                         fclose(f);
-                        if (sz < 100 || sz > 500*1024*1024) {
+                        bool const large = sz > 500L * 1024 * 1024;
+                        if (sz < 100 || sz > INT_MAX || (large && !Android_Russian_Game())) {
                                 DebugStringNoPrefix(" Skipping %s bad size %ld", name, sz);
                                 continue;
                         }
                         if (CDFileClass(name).Is_Available()) {
                                 expand = new MFCD(name, &FastKey);
+                                if (large && !expand->Fits_In_Loose_File(static_cast<int>(sz))) {
+                                        delete expand;
+                                        DebugStringNoPrefix(" Skipping %s invalid large MIX directory", name);
+                                        continue;
+                                }
                                 ExpandMix.Add(expand);
                                 DebugStringNoPrefix(" %s", name);
                         }

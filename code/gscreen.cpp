@@ -48,6 +48,7 @@
 #ifdef __ANDROID__
 #include "android_video.h"
 #include "android_controls.h"
+#include "android_options.h"
 #include "android_shortcuts.h"
 #include "_convert.h"
 #include "dialog.h"
@@ -104,7 +105,7 @@ void Draw_Touch_Action(Rect const & button, char const * label)
 	VisibleSurface->Draw_Rect(button, DSurface::Build_Hicolor_Pixel(114, 115, 95));
 	auto * scheme = Fetch_Scheme_By_Name(DEFAULT_GADGET_SCHEME);
 	if (scheme && scheme->Converter)
-		Simple_Text_Print(label, *VisibleSurface, button, Point2D(button.Width / 2, 6),
+		Simple_Text_Print(Android_Menu_String(label), *VisibleSurface, button, Point2D(button.Width / 2, 6),
 			scheme, TBLACK, TPF_BUTTON, PURPLE);
 }
 

@@ -90,7 +90,7 @@ void Draw_Tactical_Panel(bool battlefield,touch_shortcuts::Panel & current,bool 
         bool assigned=id<Groups&&groupAssigned[id-1];
         if(assigned)surface.Fill_Rect(Rect(slot.X+4,slot.Y+4,3,3),DSurface::Build_Hicolor_Pixel(139,218,78));
         surface.Draw_Rect(slot,DSurface::Build_Hicolor_Pixel(active?139:114,active?218:115,active?78:95));
-        std::string text=id<Groups?std::to_string(id):German_Display(label(id,layout.expanded,layout.orders));
+        std::string text=id<Groups?std::to_string(id):German_Display(Android_Menu_String(label(id,layout.expanded,layout.orders)));
         Simple_Text_Print(text.c_str(),surface,slot,Point2D(slot.Width/2,(slot.Height-Font_From_TPF(TPF_BUTTON)->Get_Height())/2),
             scheme,TBLACK,TPF_BUTTON,PURPLE);
     }

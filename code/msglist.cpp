@@ -500,7 +500,7 @@ TextLabelClass * MessageListClass::Add_Message(char const * name, int id, char c
 	// add a new message with the rest of the string.
 	//------------------------------------------------------------------------
 	if (print_this_pass > 0) {
-		if (save > 32) {
+		if (static_cast<unsigned char>(save) > 32) {
 			message [print_this_pass] = save;
 		} else {
 			print_this_pass++;

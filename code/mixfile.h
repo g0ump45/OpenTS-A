@@ -35,6 +35,9 @@ class MixFileClass : public Node<MixFileClass *>
 		static bool Free(char const *filename);
 		void Free(void);
 		bool Cache(Buffer const * buffer = NULL);
+#ifdef __ANDROID__
+		bool Fits_In_Loose_File(int file_size) const;
+#endif
 		static bool Cache(char const *filename, Buffer const * buffer=NULL);
 		static bool Offset(char const *filename, void ** realptr = 0, MixFileClass ** mixfile = 0, int * offset = 0, int * size = 0);
 		static void const * Retrieve(char const *filename);

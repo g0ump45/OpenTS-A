@@ -63,7 +63,7 @@ int main() {
 	settle();
 	assert(browser.Map == "map01.map" && browser.Seed == 123);
 	browser.Set_Available(true); settle();
-	assert(server.Remote.Name == "Guest" && browser.Remote.Name == "Host");
+	assert(server.Roster().at(1).Info.Name == "Guest" && browser.Remote.Name == "Host");
 	server.Set_Ready(true); browser.Set_Ready(true); settle();
 	assert(server.Both_Ready() && browser.Both_Ready());
 	browser.Set_Ready(false); browser.Set_Ready(true);
@@ -77,7 +77,7 @@ int main() {
 	server.Set_Ready(true); browser.Set_Ready(true); settle();
 	assert(server.Both_Ready());
 	assert(browser.Set_Player("Guest2", "GDI")); settle();
-	assert(!server.Local.Ready && !browser.Local.Ready && server.Remote.Name == "Guest2");
+	assert(!server.Local.Ready && !browser.Local.Ready && server.Roster().at(1).Info.Name == "Guest2");
 	server.Set_Ready(true); browser.Set_Ready(true); settle();
 	assert(browser.Both_Ready());
 	// Reordered state must not undo a newer profile or setup.
@@ -95,6 +95,18 @@ int main() {
 	content[0] = 42; browser.Set_Content(content); browser.Set_Available(true); settle();
 	server.Set_Ready(true); browser.Set_Ready(true); settle();
 	assert(server.Both_Ready() && browser.Both_Ready());
+	// Switching to campaign play invalidates previous readiness and synchronises the mission.
+    for (auto map : {AndroidLanProbe::CO_COMMANDERS_MAP, AndroidLanProbe::CO_COMMANDERS_NOD_MAP}) {
+        assert(server.Set_Map(map, 991)); server.Set_Available(true); settle();
+        assert(browser.Map == map && browser.Is_Co_Commanders() && !server.Both_Ready());
+        browser.Set_Available(true); settle();
+        server.Set_Ready(true); browser.Set_Ready(true); settle();
+        assert(browser.Both_Ready() && server.Both_Ready());
+    }
+    assert(server.Set_Map("map03.map", 789)); server.Set_Available(true); settle();
+    assert(!browser.Is_Co_Commanders() && !server.Both_Ready());
+    browser.Set_Available(true); settle();
+    server.Set_Ready(true); browser.Set_Ready(true); settle();
 	assert(server.Request_Start()); browser.Set_Ready(false); settle();
 	assert(!server.Starting() && !browser.Starting());
 	server.Set_Ready(true); browser.Set_Ready(true); settle();

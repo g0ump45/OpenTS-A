@@ -4,7 +4,7 @@ import android.app.Activity;
 import android.os.Bundle;
 import android.widget.*;
 
-public class ConnectionHelpActivity extends Activity {
+public class ConnectionHelpActivity extends GameUiActivity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         LinearLayout layout = new LinearLayout(this);
@@ -17,7 +17,7 @@ public class ConnectionHelpActivity extends Activity {
         instructions.setTextSize(18);
         instructions.setTextIsSelectable(true);
         MultiplayerText words = new MultiplayerText(this);
-        instructions.setText(words.help(
+        instructions.setText("ru".equals(LauncherText.language(this)) ? getString(R.string.connection_instructions) : words.help(
             "CONNECTION HELP\n\n" +
             "Before you start\n" +
             "Both phones need the same OpenTS-A build and matching game files. Keep the game open on both phones.\n\n" +

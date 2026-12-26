@@ -205,6 +205,17 @@ int INIClass::Load(Straw & file, bool keepcomments)
 }
 
 
+bool INIClass::Legacy_Is_Windows_1251(void)
+{
+#ifdef __ANDROID__
+	extern bool Android_Russian_Game(void);
+	return(Android_Russian_Game());
+#else
+	return(false);
+#endif
+}
+
+
 /// <summary>
 /// Builds the database from the INI text of a straw, or merges the text into what the
 /// database already holds.
@@ -250,15 +261,16 @@ int INIClass::Load(Straw & ffile, bool keepcomments, char const * source)
 		Transcoded = 0;
 	}
 
+	bool const windows_1251 = Legacy_Is_Windows_1251();
 	while (Read_Line(file, line)) {
 		if (first) {
 			first = false;
 			line.erase(0, UTF8::BOM_Length(line));
 		}
 
-		// A file written in the Windows code page keeps its accented characters.
+		// Well-formed UTF-8 takes precedence over the legacy code page.
 		if (!UTF8::Is_Valid(line)) {
-			line = UTF8::From_Windows_1252(line);
+			line = windows_1251 ? UTF8::From_Windows_1251(line) : UTF8::From_Windows_1252(line);
 			Transcoded++;
 		}
 
@@ -850,15 +862,20 @@ int INIClass::Get_TextBlock(char const * section, char * buffer, int len) const
 			*buffer++ = ' ';
 			len--;
 			total++;
+			if (len == 1) {
+				*buffer = '\0';
+				break;
+			}
 		}
 
-		Get_String(section, Get_Entry(section, index), "", buffer, len);
-
-		int partial = strlen(buffer);
+		char const * key = Get_Entry(section, index);
+		INIEntry const * entry = Find_Entry(section, key);
+		bool const truncated = entry != NULL && entry->Value.size() >= (std::size_t)len;
+		int partial = Get_String(section, key, "", buffer, len);
 		total += partial;
 		buffer += partial;
 		len -= partial;
-		if (len <= 1) break;
+		if (truncated || len <= 1) break;
 	}
 	return(total);
 }
@@ -1376,7 +1393,11 @@ int INIClass::Get_String(char const * section, char const * entry, char const * 
 		return(strlen(buffer));
 	} else {
 		strncpy(buffer, defvalue, size);
-		buffer[size-1] = '\0';
+		int end = size - 1;
+		while (end > 0 && UTF8::Is_Continuation((unsigned char)buffer[end])) {
+			--end;
+		}
+		buffer[end] = '\0';
 		strtrim(buffer);
 		return(strlen(buffer));
 	}

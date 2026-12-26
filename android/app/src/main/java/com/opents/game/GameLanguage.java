@@ -6,8 +6,19 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 final class GameLanguage {
-    static final String[] CODES = {"en", "es", "de", "fr"};
-    static final String[] LABELS = {"English", "Español", "Deutsch", "Français"};
+    static final String RUSSIAN = "ru";
+    static final String MARKER = ".opents-game-language";
+    static final String[] CODES = {"en", "es", "de", "fr", RUSSIAN};
+    static final String[] LABELS = {"English", "Español", "Deutsch", "Français", "Русский"};
+
+    static boolean isSupported(String code) {
+        return Arrays.asList(CODES).contains(code);
+    }
+
+    static boolean supportsDownload(String code) {
+        return isSupported(code) && !RUSSIAN.equals(code);
+    }
+
     static String label(String code) {
         int index = Arrays.asList(CODES).indexOf(code);
         return LABELS[index < 0 ? 0 : index];
@@ -16,6 +27,7 @@ final class GameLanguage {
         if ("en".equals(code)) return FreewareManifest.PACKAGES;
         if ("es".equals(code) || "de".equals(code)) return java.util.Arrays.copyOf(FreewareManifest.PACKAGES, 3);
         if ("fr".equals(code)) return new FreewarePackage[0];
+        if (RUSSIAN.equals(code)) throw new IOException("Russian game files must be imported.");
         throw new IOException("Unsupported game language.");
     }
     static String summary(String code) {
@@ -26,9 +38,21 @@ final class GameLanguage {
             : "English game text, voices and movies. About 1.24 GB to download; allow 2.5 GB free.";
     }
 
+    static String readInstalled(File directory) {
+        if (directory == null) return "en";
+        File marker = new File(directory, MARKER);
+        if (!marker.isFile() || marker.length() > 16) return "en";
+        try {
+            String code = new String(Files.readAllBytes(marker.toPath()), StandardCharsets.UTF_8).trim();
+            return isSupported(code) ? code : "en";
+        } catch (IOException e) {
+            return "en";
+        }
+    }
+
     static void recordImported(File destination, String language) throws IOException {
-        packages(language);
-        write(destination, ".opents-game-language", language + "\n");
+        if (!isSupported(language)) throw new IOException("Unsupported game language.");
+        write(destination, MARKER, language + "\n");
     }
 
     static void finish(File destination, File stage, String language) throws IOException {

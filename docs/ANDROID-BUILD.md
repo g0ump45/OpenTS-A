@@ -1,7 +1,7 @@
 # Build OpenTS-A for Android
 
 The Android port uses Java 17, Gradle 8.5, Android Gradle Plugin 8.2.2,
-Android SDK 34, NDK 26.1.10909125 and CMake 3.31.6. Install those SDK tools
+Android SDK 34, NDK 27.0.12077973 and CMake 3.31.6. Install those SDK tools
 through Android Studio. Install Gradle 8.5 separately and put its bin directory
 on PATH. The APK targets arm64-v8a and Android 8.0 or newer.
 
@@ -23,6 +23,13 @@ The output is android/app/build/outputs/apk/debug/app-debug.apk. A debug
 APK uses a local debug signing key. Public updates need a stable signing key;
 never commit that key. Game assets are not needed to compile and are not
 included in the APK.
+
+The Android build enables the NDK option for flexible memory page sizes.
+AGP 8.2.2 packages native libraries compressed so Android extracts them at
+installation. Check every ARM64 library in the APK with `llvm-objdump -p`.
+Each `LOAD` segment must report alignment of at least `2**14`.
+Android's [16 KB page size guide](https://developer.android.com/guide/practices/page-sizes#check-elf)
+also describes checking the APK with `zipalign -c -P 16 -v 4`.
 
 This Android port is experimental. A successful build does not prove device
 behavior. The upstream Windows build instructions are in [BUILDING.md](BUILDING.md).

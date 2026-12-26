@@ -14,6 +14,8 @@ Play the original campaigns and skirmishes with Modern Touch controls or a mouse
 
 For updates, use **Check for updates** in the app or install the latest release APK over your existing installation. If Android reports a signing mismatch, back up your saves and game files before uninstalling an older test build. For multiplayer, use matching builds and game data.
 
+For Russian, select **Русский** and import your existing Russian installation as a folder or ZIP. See [Russian game-file import](docs/ANDROID-GAME-FILES.md#import-a-russian-installation).
+
 See the [Android build guide](docs/ANDROID-BUILD.md) if you want to build from source.
 
 ## Modern Touch controls
@@ -40,6 +42,8 @@ USB and Bluetooth mice and keyboards support game shortcuts, drag selection and 
 Support is optional. All features stay free. Donations do not buy game files or content. Support development on [Ko-fi](https://ko-fi.com/gears0fump45) or [GitHub Sponsors](https://github.com/sponsors/g0ump45). You can also find **Support Development** under **About OpenTS-A** in the game.
 
 ## Special thanks
+
+Thank you to [BaikalMine](https://github.com/BaikalMine) for [Russian language support](https://github.com/g0ump45/OpenTS-A/pull/7), Cyrillic fonts and testing with Russian game files.
 
 A big thank-you to **Mark Feuerborn** for his ideas, suggestions, testing and bug reports. Mark's suggestions brought OpenTS-A to multiple devices while he also put LAN multiplayer through its paces across Android, the Retroid Pocket 6 and the VisionFive 2. His detailed logs and screenshots helped me track down menu overlaps and investigate minimap alerts and multiplayer desyncs.
 

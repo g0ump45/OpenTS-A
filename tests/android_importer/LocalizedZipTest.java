@@ -14,7 +14,7 @@ public class LocalizedZipTest {
         return new FreewarePackage.Entry(name, 0, data.length, crc.getValue());
     }
     static void rejected(Path zip, File stage, FreewarePackage.Entry[] entries) throws Exception {
-        try { LocalizedZip.extract(zip.toFile(), stage, entries, text -> {}); throw new AssertionError(); }
+        try { LocalizedZip.extract(zip.toFile(), stage, entries, false, text -> {}); throw new AssertionError(); }
         catch (IOException expected) {}
     }
     public static void main(String[] args) throws Exception {
@@ -24,7 +24,7 @@ public class LocalizedZipTest {
         byte[] data = "synthetic speech archive".getBytes("UTF-8");
         FreewarePackage.Entry good = entry("SPEECH01.MIX", data);
         zip(source, good.name, data);
-        LocalizedZip.extract(source.toFile(), stage, new FreewarePackage.Entry[]{good}, text -> {});
+        LocalizedZip.extract(source.toFile(), stage, new FreewarePackage.Entry[]{good}, false, text -> {});
         check(java.util.Arrays.equals(Files.readAllBytes(target), data));
         Files.writeString(target, "keep");
         rejected(source, stage, new FreewarePackage.Entry[]{new FreewarePackage.Entry(good.name, 0, good.bytes, good.crc ^ 1)});
@@ -33,7 +33,7 @@ public class LocalizedZipTest {
         zip(source, "../SPEECH01.MIX", data); rejected(source, stage, new FreewarePackage.Entry[]{good});
         zip(source, "GAME.EXE", data); rejected(source, stage, new FreewarePackage.Entry[]{good});
         zip(source, good.name, data);
-        try { LocalizedZip.extract(source.toFile(), stage, new FreewarePackage.Entry[]{good}, text -> { throw new InterruptedIOException(); }); throw new AssertionError(); }
+        try { LocalizedZip.extract(source.toFile(), stage, new FreewarePackage.Entry[]{good}, false, text -> { throw new InterruptedIOException(); }); throw new AssertionError(); }
         catch (InterruptedIOException expected) {}
         check(Files.readString(target).equals("keep"));
         try (ZipOutputStream out = new ZipOutputStream(Files.newOutputStream(source))) {}

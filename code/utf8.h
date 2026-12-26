@@ -44,6 +44,9 @@ namespace UTF8
 	std::size_t Boundary_Before(char const * text, std::size_t limit);
 
 	// The code pages of legacy text files and of the shipped fonts.
+	std::string From_Windows_1251(std::string_view text);
+	std::string To_Windows_1251(std::string_view text);
+	int Windows_1251_Index(char32_t code);
 	std::string From_Windows_1252(std::string_view text);
 	std::string To_Windows_1252(std::string_view text);
 	int Windows_1252_Index(char32_t code);

@@ -3,6 +3,7 @@
 #include <vector>
 #include <fstream>
 #include <iostream>
+#include <string_view>
 int main(int argc, char ** argv) {
     assert(Compatible_Language_Format("Count %d: %s", "Cuenta %d: %s"));
     assert(!Compatible_Language_Format("Count %d", "Cuenta %s"));
@@ -23,11 +24,47 @@ int main(int argc, char ** argv) {
     assert(Read_Language_Strings(bytes,10,strings));assert(strings.at(0)=="Hola");
     assert(!Read_Language_Strings(bytes,7,strings));
     w(642,0xd800);assert(!Read_Language_Strings(bytes,10,strings));
+
+    // Both resource leaves share a block. Real Russian wins; a legacy en-US
+    // table contributes only strings which actually contain Cyrillic.
+    auto write_block = [&](size_t position, size_t entry, std::initializer_list<std::u16string_view> values) {
+        size_t const start = position;
+        d(entry, 4096 + position - 512);
+        for (auto text : values) {
+            w(position, text.size()); position += 2;
+            for (auto ch : text) { w(position, ch); position += 2; }
+        }
+        for (size_t i = values.size(); i < 16; ++i) { w(position, 0); position += 2; }
+        d(entry + 4, position - start);
+    };
+    w(576 + 14, 2);
+    d(592, 0x0409); d(596, 96);
+    d(600, 0x0419); d(604, 112);
+    write_block(640, 608, {u"\u0410\u0411", u"Not Russian", u"\u0433\u0434 %d"});
+    write_block(720, 624, {u"\u0416\u0451"});
+    assert(Read_Russian_Language_Strings(bytes, strings));
+    assert(strings.size() == 2);
+    assert(strings.at(0) == "\xD0\x96\xD1\x91");
+    assert(strings.at(2) == "\xD0\xB3\xD0\xB4 %d");
+    assert(Compatible_Language_Format("Custom %d", strings.at(2)));
+    assert(!Compatible_Language_Format("Custom %s", strings.at(2)));
+    w(576 + 14, 1);
+    assert(Read_Russian_Language_Strings(bytes, strings));
+    assert(strings.at(0) == "\xD0\x90\xD0\x91" && !strings.contains(1));
+    assert(Read_Language_Strings(bytes, 9, strings));
+    assert(strings.at(1) == "Not Russian");
+    d(592, 0x0809);
+    assert(!Read_Russian_Language_Strings(bytes, strings));
+
     bytes.resize(40);assert(!Read_Language_Strings(bytes,10,strings));
     if(argc>1) {
         std::ifstream file(argv[1], std::ios::binary);
         bytes.assign(std::istreambuf_iterator<char>(file),{});
-        assert(Read_Language_Strings(bytes, argc > 2 ? std::stoi(argv[2]) : 10, strings));
+        if (argc > 2 && std::string_view(argv[2]) == "ru") {
+            assert(Read_Russian_Language_Strings(bytes, strings));
+        } else {
+            assert(Read_Language_Strings(bytes, argc > 2 ? std::stoi(argv[2]) : 10, strings));
+        }
         std::cout << "Language resource strings: " << strings.size() << "\n";
     }
     std::cout << "Language resource tests passed\n";

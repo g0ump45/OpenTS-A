@@ -1,10 +1,15 @@
 #include "always.h"
+#include "android_objectives.h"
 #include "language/language.h"
 #include "language_resources.h"
 #include <fstream>
+#include <mutex>
 #include <vector>
 
 #ifdef __ANDROID__
+#include <android/asset_manager.h>
+#include <memory>
+
 static char const * Android_English_String(int id)
 {
     switch (id) {
@@ -767,23 +772,61 @@ static std::map<unsigned, std::string> & Android_Language_Strings()
     return strings;
 }
 
+static constexpr unsigned RUSSIAN_LANGUAGE = 0x19;
 static unsigned AndroidLanguageCode;
+static std::map<std::string, std::string, std::less<>> RussianMenuStrings;
 
-void Android_Init_Language()
+static void Load_Russian_Menu_Strings(AAssetManager * assets)
+{
+    if (!assets) return;
+    std::unique_ptr<AAsset, decltype(&AAsset_close)> resource(
+        AAssetManager_open(assets, "android_menu_ru.tsv", AASSET_MODE_BUFFER), AAsset_close);
+    if (!resource) return;
+    auto const length = AAsset_getLength(resource.get());
+    auto const * data = static_cast<char const *>(AAsset_getBuffer(resource.get()));
+    if (!data || length <= 0 || length > 64 * 1024) return;
+    std::string_view remaining(data, static_cast<size_t>(length));
+    while (!remaining.empty()) {
+        size_t const newline = remaining.find('\n');
+        std::string_view line = remaining.substr(0, newline);
+        remaining.remove_prefix(newline == std::string_view::npos ? remaining.size() : newline + 1);
+        if (line.ends_with('\r')) line.remove_suffix(1);
+        if (line.empty() || line.starts_with('#')) continue;
+        size_t const separator = line.find('\t');
+        if (separator == 0 || separator == std::string_view::npos || separator == line.size() - 1) continue;
+        RussianMenuStrings.try_emplace(std::string(line.substr(0, separator)), line.substr(separator + 1));
+    }
+}
+
+static void Load_Installed_Language(AAssetManager * assets)
 {
     std::ifstream choice(".opents-game-language");
     std::string language;
     choice >> language;
-    unsigned code = language == "es" ? 10 : language == "fr" ? 12 : language == "de" ? 7 : 0;
+    unsigned code = language == "es" ? 10 : language == "fr" ? 12 : language == "de" ? 7
+        : language == "ru" ? RUSSIAN_LANGUAGE : 0;
     AndroidLanguageCode = code;
+    auto & strings = Android_Language_Strings();
+    strings.clear();
+    RussianMenuStrings.clear();
+    if (Android_Russian_Game()) Load_Russian_Menu_Strings(assets);
     if (!code) return;
     std::ifstream file("LANGUAGE.DLL", std::ios::binary | std::ios::ate);
     auto size = file.tellg();
     if (!file || size <= 0 || size > 4 * 1024 * 1024) return;
     file.seekg(0);
     std::vector<unsigned char> bytes(static_cast<size_t>(size));
-    if (file.read(reinterpret_cast<char *>(bytes.data()), bytes.size()))
-        Read_Language_Strings(bytes, code, Android_Language_Strings());
+    if (!file.read(reinterpret_cast<char *>(bytes.data()), bytes.size())) return;
+    if (Android_Russian_Game()) Read_Russian_Language_Strings(bytes, strings);
+    else Read_Language_Strings(bytes, code, strings);
+}
+
+void Android_Init_Language(AAssetManager * assets)
+{
+    // Import restarts the process. A recreated Activity can coexist briefly
+    // with an engine that still holds pointers to the installed strings.
+    static std::once_flag initialized;
+    std::call_once(initialized, Load_Installed_Language, assets);
 }
 
 bool Android_German_Game(void)
@@ -1246,6 +1289,11 @@ char const * Android_Fetch_String(int id)
         return text.c_str();
     }
     if (fallback) return fallback;
+    if (Android_Russian_Game()) {
+        auto const fallback = RussianMenuStrings.find(english);
+        if (fallback != RussianMenuStrings.end() && Compatible_Language_Format(english, fallback->second))
+            return fallback->second.c_str();
+    }
     return english;
 }
 
@@ -1255,14 +1303,24 @@ bool Android_Spanish_Game(void)
 }
 
 
+bool Android_Russian_Game(void)
+{
+    return AndroidLanguageCode == RUSSIAN_LANGUAGE;
+}
+
+
 bool Android_Localized_Menu(void)
 {
-    return AndroidLanguageCode == 10 || AndroidLanguageCode == 12 || AndroidLanguageCode == 7;
+    return AndroidLanguageCode != 0;
 }
 
 
 char const * Android_Menu_String(char const * text)
 {
+    if (Android_Russian_Game()) {
+        auto const found = RussianMenuStrings.find(text);
+        return found == RussianMenuStrings.end() ? text : found->second.c_str();
+    }
     struct Label { char const * English; char const * Spanish; char const * French; char const * German; };
     static Label const labels[] = {
         {"Main Menu", "Men\303\272 principal", "Menu principal", "Hauptmen\303\274"},

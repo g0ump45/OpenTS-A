@@ -19,7 +19,24 @@ public class GameFilesActivity extends Activity {
     private Button browser;
     private Button folderButton, zipButton, downloadButton, doneButton, languageButton;
     private String gameLanguage = "en";
-    private volatile boolean cancelDownload;
+    private static final GameInstallState INSTALL = new GameInstallState();
+    private GameInstallState.Job job;
+
+    static boolean setupRequired(File directory) {
+        return INSTALL.blocksGame() || directory != null && new File(directory, FreewareSetup.PENDING).exists();
+    }
+
+    private void observeJob() {
+        if (isFinishing() || isDestroyed() || job != INSTALL.current()) return;
+        if (job.isRunning()) {
+            status.setText(job.message());
+            status.postDelayed(this::observeJob, 300);
+        } else {
+            imported = INSTALL.needsRestart();
+            doneButton.setEnabled(true);
+            finishDownload(job.message());
+        }
+    }
     private boolean downloading, moviesOnly;
     private long lastProgress;
     private boolean busy, imported;
@@ -68,7 +85,7 @@ public class GameFilesActivity extends Activity {
         folderButton.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
         zipButton = button(imports, "Choose ZIP", () -> choose(ZIP));
         zipButton.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-        doneButton = button(actions, "Back", () -> { if (downloading) cancelDownload = true; else leave(); });
+        doneButton = button(actions, "Back", () -> { if (downloading) INSTALL.cancelDownload(); else leave(); });
         browser = button(actions, "Descargar RAR en el navegador", () -> {
             try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(SpanishManifest.PAGE))); }
             catch (android.content.ActivityNotFoundException e) { status.setText("Abre este enlace en un navegador: " + SpanishManifest.PAGE); }
@@ -84,6 +101,19 @@ public class GameFilesActivity extends Activity {
             refreshMovies();
         }
         setContentView(layout);
+        imported = INSTALL.needsRestart();
+        job = INSTALL.current();
+        if (job != null && destination != null) {
+            busy = job.isRunning();
+            downloading = busy && job.download;
+            if (busy) {
+                browser.setEnabled(false); languageButton.setEnabled(false);
+                downloadButton.setEnabled(false); folderButton.setEnabled(false); zipButton.setEnabled(false);
+                doneButton.setEnabled(downloading);
+                if (downloading) doneButton.setText(tr("Cancel download"));
+            }
+            observeJob();
+        }
         if (destination == null) { status.setText(tr("Phone game storage is unavailable.")); downloadButton.setEnabled(false); folderButton.setEnabled(false); zipButton.setEnabled(false); }
     }
 
@@ -100,6 +130,7 @@ public class GameFilesActivity extends Activity {
     private boolean english() { return "en".equals(gameLanguage); }
 
     private void refreshLabels() {
+        downloadButton.setVisibility(GameLanguage.supportsDownload(gameLanguage) ? android.view.View.VISIBLE : android.view.View.GONE);
         boolean spanish = "es".equals(gameLanguage);
         browser.setVisibility(spanish ? android.view.View.VISIBLE : android.view.View.GONE);
         heading.setText(tr("Install game files"));
@@ -132,7 +163,10 @@ public class GameFilesActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if (result != RESULT_OK || data == null || data.getData() == null || busy) return;
+        if ((request != FOLDER && request != ZIP) || result != RESULT_OK || data == null || data.getData() == null || busy) return;
+        GameInstallState.Job started = INSTALL.begin(gameLanguage, false, tr("Finding game files..."));
+        if (started == null) return;
+        job = started;
         busy = true;
         browser.setEnabled(false); languageButton.setEnabled(false);
         downloadButton.setEnabled(false); folderButton.setEnabled(false); zipButton.setEnabled(false); doneButton.setEnabled(false);
@@ -145,6 +179,7 @@ public class GameFilesActivity extends Activity {
                 if (request == ZIP && "es".equals(gameLanguage)) {
                     try (InputStream input = getContentResolver().openInputStream(uri)) {
                         if (input != null && input.read() == 'R' && input.read() == 'a' && input.read() == 'r' && input.read() == '!') {
+                            INSTALL.finish(job, "", false);
                             runOnUiThread(() -> {
                                 busy = false;
                                 doneButton.setEnabled(true);
@@ -154,14 +189,20 @@ public class GameFilesActivity extends Activity {
                         }
                     }
                 }
-                int count = request == FOLDER ? importFolder(uri) : importZip(uri);
+                int count;
+                try (GameFilePolicy.ManualImport copy = new GameFilePolicy.ManualImport(destination, FreewareSetup.PENDING)) {
+                    count = request == FOLDER ? importFolder(uri, copy) : importZip(uri, copy);
+                }
                 GameLanguage.recordImported(destination, gameLanguage);
-                new File(destination, FreewareSetup.PENDING).delete();
+                if (!new File(destination, FreewareSetup.PENDING).delete()) throw new IOException("Cannot finish import.");
                 imported = true;
                 message = !english() ? tr("Imported ") + count + "\n\n" + tr("Reopen") : "Imported " + count + " game files.\n\nLocation: " + destination + "\n\nClose and reopen OpenTS to load the imported files.";
+            } catch (OutOfMemoryError e) {
+                message = tr("Not enough memory to unpack game files. Close other apps and retry.");
             } catch (Exception e) {
                 message = !english() ? tr("Import stopped: ") + tr(e.getMessage()) + "\n\n" + tr("Retry import") : "Import stopped: " + e.getMessage() + "\n\nAny completed files were kept. Existing files are replaced only after each copy finishes. Choose the source again to retry.";
             }
+            INSTALL.finish(job, message, imported);
             String finalMessage = message;
             runOnUiThread(() -> {
                 busy = false; status.setText(finalMessage);
@@ -179,7 +220,7 @@ public class GameFilesActivity extends Activity {
     }
 
     private void confirmDownload() {
-        if (busy || destination == null) return;
+        if (busy || destination == null || !GameLanguage.supportsDownload(gameLanguage)) return;
         if (moviesOnly) { downloadFiles(false); return; }
         boolean english = "en".equals(gameLanguage);
         AlertDialog.Builder prompt = new AlertDialog.Builder(this).setTitle(!english() ? tr("Install?") : "Install " + GameLanguage.label(gameLanguage) + "?")
@@ -194,8 +235,11 @@ public class GameFilesActivity extends Activity {
     private void downloadFiles(boolean deferMovies) { downloadFiles(deferMovies, null); }
 
     private void downloadFiles(boolean deferMovies, Uri rar) {
-        if (busy || destination == null) return;
-        busy = true; downloading = true; cancelDownload = false; lastProgress = 0;
+        if (busy || destination == null || !GameLanguage.supportsDownload(gameLanguage)) return;
+        GameInstallState.Job started = INSTALL.begin(gameLanguage, true, tr("Preparing game-file download..."));
+        if (started == null) return;
+        job = started;
+        busy = true; downloading = true;  lastProgress = 0;
         browser.setEnabled(false); languageButton.setEnabled(false);
         downloadButton.setEnabled(false); folderButton.setEnabled(false); zipButton.setEnabled(false);
         doneButton.setText(tr("Cancel download"));
@@ -204,7 +248,7 @@ public class GameFilesActivity extends Activity {
             String message;
             try {
                 FreewareExtractor.Progress report = text -> {
-                    if (cancelDownload) throw new java.io.InterruptedIOException("Download cancelled.");
+                    if (job.isCancelled()) throw new java.io.InterruptedIOException("Download cancelled.");
                     long now = android.os.SystemClock.elapsedRealtime();
                     if (now - lastProgress >= 500) { progress(text); lastProgress = now; }
                 };
@@ -219,6 +263,7 @@ public class GameFilesActivity extends Activity {
                 if (FreewareSetup.missingMovies(destination))
                     message += "\n\nAdd remaining movies later under Options → Game Controls → Check for updates.";
             } catch (FreewareSetup.MovieFailure failure) {
+                INSTALL.finish(job, failure.getMessage(), imported);
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
                     finishDownload(failure.getMessage());
@@ -234,6 +279,7 @@ public class GameFilesActivity extends Activity {
             } catch (OutOfMemoryError e) {
                 message = tr("Not enough memory to unpack game files. Close other apps and retry.");
             }
+            INSTALL.finish(job, message, imported);
             String finalMessage = message;
             runOnUiThread(() -> finishDownload(finalMessage));
         }, "OpenTS-freeware-setup").start();
@@ -250,11 +296,10 @@ public class GameFilesActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
-        cancelDownload = true;
         super.onDestroy();
     }
 
-    private void progress(String text) { runOnUiThread(() -> status.setText(tr(text))); }
+    private void progress(String text) { job.progress(tr(text)); runOnUiThread(() -> status.setText(tr(text))); }
 
     private void scan(Uri tree, String id, String prefix, Map<String,Uri> files, Set<String> visited, int depth) throws IOException {
         if (depth > 12 || visited.size() > 10000) throw new IOException("Folder is too large. Select the game's own installation folder.");
@@ -274,7 +319,7 @@ public class GameFilesActivity extends Activity {
         }
     }
 
-    private int importFolder(Uri tree) throws IOException {
+    private int importFolder(Uri tree, GameFilePolicy.ManualImport copy) throws IOException {
         Map<String,Uri> files = new LinkedHashMap<>();
         scan(tree, DocumentsContract.getTreeDocumentId(tree), "", files, new HashSet<>(), 0);
         Map<String,String> plan = GameFilePolicy.plan(files.keySet());
@@ -283,14 +328,14 @@ public class GameFilesActivity extends Activity {
             progress("Copying " + (++count) + " of " + plan.size() + ": " + entry.getKey());
             try (InputStream source = getContentResolver().openInputStream(files.get(entry.getValue()))) {
                 if (source == null) throw new IOException("Cannot open " + entry.getValue());
-                total += GameFilePolicy.copyAtomic(source, destination, entry.getKey(), GameFilePolicy.MAX_BYTES - total);
+                total += copy.copy(source, entry.getKey(), GameFilePolicy.MAX_BYTES - total);
                 imported = true;
             }
         }
         return count;
     }
 
-    private int importZip(Uri uri) throws IOException {
+    private int importZip(Uri uri, GameFilePolicy.ManualImport copy) throws IOException {
         File archive = File.createTempFile("opents-source-", ".zip", getCacheDir());
         try {
             progress("Reading ZIP. Large archives can take a few minutes...");
@@ -325,7 +370,7 @@ public class GameFilesActivity extends Activity {
                 for (Map.Entry<String,String> entry : plan.entrySet()) {
                     progress("Importing " + (++count) + " of " + plan.size() + ": " + entry.getKey());
                     try (InputStream source = zip.getInputStream(entries.get(entry.getValue()))) {
-                        total += GameFilePolicy.copyAtomic(source, destination, entry.getKey(), GameFilePolicy.MAX_BYTES - total);
+                        total += copy.copy(source, entry.getKey(), GameFilePolicy.MAX_BYTES - total);
                         imported = true;
                     }
                 }
@@ -334,10 +379,10 @@ public class GameFilesActivity extends Activity {
         } finally { archive.delete(); }
     }
 
-    @Override public void onBackPressed() { if (downloading) cancelDownload = true; else if (!busy) leave(); }
+    @Override public void onBackPressed() { if (downloading) INSTALL.cancelDownload(); else if (!busy) leave(); }
 
     private void leave() {
-        if (imported) { finishAffinity(); android.os.Process.killProcess(android.os.Process.myPid()); }
+        if (imported || INSTALL.needsRestart()) { finishAffinity(); android.os.Process.killProcess(android.os.Process.myPid()); }
         else finish();
     }
 }

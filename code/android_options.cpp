@@ -4,6 +4,7 @@
 
 #ifdef __ANDROID__
 #include "android_options.h"
+#include "android_objectives.h"
 #include "android_support.h"
 #include "android_controls.h"
 #include "android_lan.h"
@@ -65,6 +66,7 @@
 #include "rgb.h"
 #include "techno.h"
 #include "theme.h"
+#include "utf8.h"
 #include "audio/audioengine.h"
 #include <algorithm>
 #include <filesystem>
@@ -78,6 +80,22 @@ extern char const * Android_Menu_String(char const * text);
 extern bool Android_German_Game(void);
 extern bool Android_Spanish_Game(void);
 extern bool Android_French_Game(void);
+
+static char const * Data_Basename(char const * path)
+{
+	char const * basename = path;
+	for (char const * character = path; *character; ++character) {
+		if (*character == '/' || *character == '\\') basename = character + 1;
+	}
+	return basename;
+}
+
+char const * Android_Mission_Text_Section(CCINIClass const & ini, char const * scenario)
+{
+	if (!Android_Russian_Game() || ini.Is_Present(scenario)) return scenario;
+	char const * basename = Data_Basename(scenario);
+	return *basename && ini.Is_Present(basename) ? basename : scenario;
+}
 
 namespace {
 
@@ -539,6 +557,10 @@ std::string Localized_Menu_Label(std::string const & text)
 
 std::string Menu_Label(char const * text)
 {
+    if (Android_Russian_Game()) {
+        char const * russian = Android_Menu_String(text);
+        if (russian != text) return russian;
+    }
     struct Label { char const * Text; int ID; };
     static Label const labels[] = {
         {"Options", TXT_TAB_BUTTON_CONTROLS}, {"Options Menu", TXT_OPTIONS_MENU},
@@ -552,6 +574,29 @@ std::string Menu_Label(char const * text)
     if (lobby != text) return lobby;
     auto const * label = Android_Menu_String(text);
     return Has_Menu_Translations() ? Localized_Menu_Label(label) : std::string(label);
+}
+
+std::string Parameter_Label(char const * name, std::string const & value)
+{
+	return std::string(Android_Russian_Game() ? Menu_Label(name) : name) + ": " + value;
+}
+
+std::string Lobby_Status_Label(std::string const & status)
+{
+	if (!Android_Russian_Game()) return status;
+	constexpr std::string_view connecting = "Connecting to ";
+	constexpr std::string_view connected = "Connected: ";
+	if (status.starts_with(connecting))
+		return std::string(Menu_Label("Connecting to")) + " " + status.substr(connecting.size());
+	if (status.starts_with(connected))
+		return Parameter_Label("Connected", status.substr(connected.size()));
+	return Menu_Label(status.c_str());
+}
+
+std::string Shorten_Label(std::string const & text, size_t limit, char const * suffix = "")
+{
+	if (text.size() <= limit) return text;
+	return text.substr(0, UTF8::Boundary_Before(text.c_str(), limit - strlen(suffix))) + suffix;
 }
 
 struct Choice {
@@ -662,7 +707,7 @@ public:
 
 	int Show(char const * title, std::vector<Choice> const & choices,
 		std::vector<std::string> const & lines = {}, bool compact = false, std::function<bool()> poll = {}, bool numeric_input = false,
-		std::function<void(int)> decorate = {})
+		std::function<void(int)> decorate = {}, bool translate_lines = true)
 	{
 		int const ox = (HiddenSurface->Get_Width() - 640) / 2;
 		if (!numeric_input) Keyboard->Clear();
@@ -679,7 +724,7 @@ public:
 			heading.Draw_Me(true);
 		}
 		for (size_t i = 0; i < lines.size(); ++i) {
-			auto const detail = Has_Menu_Translations() && (!strcmp(title, "Skirmish") || !strcmp(title, "Player Name") || !strcmp(title, "New Campaign") || !strcmp(title, "About OpenTS-A")
+			auto detail = Has_Menu_Translations() && (!strcmp(title, "Skirmish") || !strcmp(title, "Player Name") || !strcmp(title, "New Campaign") || !strcmp(title, "About OpenTS-A")
                 || !strcmp(title, "Support OpenTS-A") || !strcmp(title, "Tactical Controls")
                 || !strcmp(title, "Controls Guide") || !strcmp(title, "Control Schemes")
                 || !strcmp(title, "Modern Touch") || !strcmp(title, "Mouse + Keyboard")
@@ -688,6 +733,7 @@ public:
                 (!strcmp(title, "Review Chat Report") || (!strcmp(title, "Lobby Chat") && lines[i] != "No messages yet." && lines[i] != "Lobby chat is muted.")
                     || ((!strcmp(title, "Public Profile") || !strcmp(title, "Player Stats")) && i == 0 && lines.size() > 1)
                     ? lines[i] : Lobby_Text(lines[i]));
+			if (translate_lines && Android_Russian_Game() && strcmp(title, "Name Your Save") && strcmp(title, "Lobby Chat") && strcmp(title, "Review Chat Report")) detail = Menu_Label(detail.c_str());
 			MenuButton line(0, detail.c_str(), TPF_BUTTON, 108 + ox, 78 + int(i) * 20, 424, 20, false, true);
 			line.Draw_Me(true);
 		}
@@ -752,9 +798,9 @@ public:
 		return Show(title, {{1, "Confirm", 150, 360, 150}, {2, "Cancel", 340, 360, 150}}, {detail}) == 1;
 	}
 
-	void Message(char const * title, char const * detail)
+	void Message(char const * title, char const * detail, bool translate_detail = true)
 	{
-		Show(title, {{1, "Back", 220, 390, 200}}, {detail});
+		Show(title, {{1, "Back", 220, 390, 200}}, {detail}, false, {}, false, {}, translate_detail);
 	}
 };
 #include "tactical_menu.inc"
@@ -1622,6 +1668,7 @@ bool Local_Network(Menu & menu, bool internet = false)
 
 std::vector<std::string> Wrap(std::string text, size_t width = 49)
 {
+	FontClass const * font = Android_Russian_Game() ? Font_From_TPF(TPF_BUTTON) : nullptr;
 	std::replace(text.begin(), text.end(), '@', '\n');
 	std::istringstream paragraphs(text);
 	std::vector<std::string> lines;
@@ -1630,7 +1677,8 @@ std::vector<std::string> Wrap(std::string text, size_t width = 49)
 		std::istringstream words(paragraph);
 		std::string word, line;
 		while (words >> word) {
-			if (!line.empty() && line.size() + word.size() + 1 > width) {
+			if (!line.empty() && (font ? font->String_Pixel_Width((line + " " + word).c_str()) > 412
+				: line.size() + word.size() + 1 > width)) {
 				lines.push_back(line);
 				line.clear();
 			}
@@ -1651,24 +1699,31 @@ void Briefing(Menu & menu)
 	CCINIClass ini;
 	char voiceover[256] = {};
 	if (ini.Load(file, false)) {
-		ini.Get_String(Scen->ScenarioName, "VoiceOver", "", voiceover, sizeof(voiceover));
-		if (text.empty()) {
+		char const * mission = Android_Mission_Text_Section(ini, Scen->ScenarioName);
+		ini.Get_String(mission, "VoiceOver", "", voiceover, sizeof(voiceover));
+		if (text.empty() || Android_Russian_Game()) {
 			char section[256] = {}, briefing[8192] = {};
-			ini.Get_String(Scen->ScenarioName, "Briefing", "", section, sizeof(section));
+			ini.Get_String(mission, "Briefing", "", section, sizeof(section));
 			if (section[0]) ini.Get_TextBlock(section, briefing, sizeof(briefing));
-			text = briefing;
+			if (briefing[0]) text = briefing;
 		}
 	}
-	AudioHandle const narration = voiceover[0]
-		? AudioEngine.Open_Stream(voiceover, AUDIO_GROUP_SPEECH, 1.0f, false) : AudioHandle();
-	if (text.empty()) text = "No briefing text is available for this mission.";
+	std::string narration_file = voiceover;
+	if (Android_Russian_Game() && !narration_file.empty() && !CCFileClass(voiceover).Is_Available()) {
+		// The importer flattens assets and stores their names in uppercase.
+		narration_file = Data_Basename(voiceover);
+		for (char & ch : narration_file) if (ch >= 'a' && ch <= 'z') ch -= 'a' - 'A';
+	}
+	AudioHandle const narration = !narration_file.empty()
+		? AudioEngine.Open_Stream(narration_file.c_str(), AUDIO_GROUP_SPEECH, 1.0f, false) : AudioHandle();
+	if (text.empty()) text = Menu_Label("No briefing text is available for this mission.");
 	auto lines = Wrap(text);
 	size_t page = 0;
 	for (;;) {
 		size_t const end = std::min(page + 14, lines.size());
 		int const result = menu.Show("Restate Briefing", {{1, "Previous", 110, 390, 125, page != 0},
 			{2, "Next", 255, 390, 125, end < lines.size()}, {3, "Options Menu", 400, 390, 130}},
-			std::vector<std::string>(lines.begin() + page, lines.begin() + end));
+			std::vector<std::string>(lines.begin() + page, lines.begin() + end), false, {}, false, {});
 		if (result == 1) page -= 14;
 		else if (result == 2) page += 14;
 		else { AudioEngine.Stop_Stream(narration); return; }
@@ -1695,7 +1750,7 @@ std::vector<SaveEntry> Saves()
 		bool const readable = Get_Savefile_Info(filename.c_str(), &info);
 		bool const valid = readable && info.Get_Internal_Version() == int(ExpectedGameVersion)
 			&& (info.Get_Game_Type() == GAME_NORMAL || info.Get_Game_Type() == GAME_SKIRMISH);
-		result.push_back({filename, readable ? info.Get_Scenario_Description() : "Unreadable save", it->last_write_time(error), valid});
+		result.push_back({filename, readable ? info.Get_Scenario_Description() : Menu_Label("Unreadable save"), it->last_write_time(error), valid});
 	}
 	std::sort(result.begin(), result.end(), [](SaveEntry const & a, SaveEntry const & b) { return a.Time > b.Time; });
 	return result;
@@ -1703,23 +1758,59 @@ std::vector<SaveEntry> Saves()
 
 bool Enter_Save_Name(Menu & menu, std::string & name)
 {
-	name = name.substr(0, 32);
+	bool const russian_available = Android_Russian_Game();
+	size_t length = 0;
+	if (russian_available) {
+		char const * text = name.c_str();
+		for (; *text && length < 32; ++length) UTF8::Decode(text);
+		name.resize(text - name.c_str());
+	} else {
+		name = Shorten_Label(name, 32);
+		length = name.size();
+	}
+	bool cyrillic = russian_available;
 	bool lower = false;
 	for (;;) {
-		std::string const keys = lower ? "abcdefghijklmnopqrstuvwxyz0123456789" : "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+		std::vector<std::string> keys;
+		if (cyrillic) {
+			char32_t const first = lower ? 0x0430 : 0x0410;
+			for (char32_t index = 0; index < 32; ++index) {
+				char utf8[UTF8::MAX_SEQUENCE];
+				int size = UTF8::Encode(first + index, utf8);
+				keys.emplace_back(utf8, size);
+				if (index == 5) { // Place Yo after Ye in both cases.
+					size = UTF8::Encode(lower ? 0x0451 : 0x0401, utf8);
+					keys.emplace_back(utf8, size);
+				}
+			}
+		} else {
+			std::string_view const latin = lower ? "abcdefghijklmnopqrstuvwxyz0123456789" : "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+			for (char key : latin) keys.emplace_back(1, key);
+		}
 		std::vector<Choice> choices;
 		for (int i = 0; i < int(keys.size()); ++i)
-			choices.push_back({200 + i, std::string(1, keys[i]), 110 + (i % 9) * 47, 130 + (i / 9) * 40, 42});
+			choices.push_back({200 + i, keys[i], 110 + (i % 9) * 47, 130 + (i / 9) * 40, 42});
 		bool const valid = name.find_first_not_of(' ') != std::string::npos;
-		choices.insert(choices.end(), {{1, "Space", 110, 300, 100}, {2, "Delete", 215, 300, 100},
-			{3, "Clear", 320, 300, 100}, {4, lower ? "ABC" : "abc", 425, 300, 100},
+		char const * case_label = cyrillic ? (lower ? "Uppercase" : "Lowercase") : (lower ? "ABC" : "abc");
+		int const step = russian_available ? 84 : 105;
+		choices.insert(choices.end(), {{1, "Space", 110, 300, step - 5}, {2, "Delete", 110 + step, 300, step - 5},
+			{3, "Clear", 110 + 2 * step, 300, step - 5}, {4, case_label, 110 + 3 * step, 300, step - 5},
 			{5, "Save", 150, 370, 150, valid}, {6, "Cancel", 340, 370, 150}});
-		int const result = menu.Show("Name Your Save", choices, {name, "Up to 32 characters"});
-		if (result >= 200 && result < 236 && name.size() < 32) name += keys[result - 200];
-		else if (result == 1 && name.size() < 32) name += ' ';
-		else if (result == 2 && !name.empty()) name.pop_back();
-		else if (result == 3) name.clear();
+		if (russian_available)
+			choices.push_back({7, cyrillic ? "Latin Keys" : "Russian Keys", 110 + 4 * step, 300, step - 5});
+		int const result = menu.Show("Name Your Save", choices, {name, Menu_Label("Up to 32 characters")}, false, {}, false, {});
+		if (result >= 200 && result < 200 + int(keys.size())) {
+			if (length < 32) { name += keys[result - 200]; ++length; }
+		}
+		else if (result == 1 && length < 32) { name += ' '; ++length; }
+		else if (result == 2 && !name.empty()) {
+			size_t const removed = name.data() + name.size() - UTF8::Previous(name.data(), name.data() + name.size());
+			name.resize(name.size() - removed);
+			length -= russian_available ? 1 : removed;
+		}
+		else if (result == 3) { name.clear(); length = 0; }
 		else if (result == 4) lower = !lower;
+		else if (result == 7) cyrillic = !cyrillic;
 		else if (result == 5 && valid) {
 			name = name.substr(name.find_first_not_of(' '));
 			name.erase(name.find_last_not_of(' ') + 1);
@@ -1738,8 +1829,10 @@ bool Save_Menu(Menu & menu, int mode)
 		std::vector<Choice> choices;
 		if (mode == 1) choices.push_back({1, "Create New Save", 130, 88, 380});
 		for (size_t i = page; i < std::min(page + 5, saves.size()); ++i) {
-			std::string label = saves[i].Description + "  [" + saves[i].Filename + "]";
-			if (label.size() > 43) label = label.substr(0, 40) + "...";
+			std::string const file_label = "  [" + saves[i].Filename + "]";
+			std::string const label = Android_Russian_Game() && file_label.size() < 40
+				? Shorten_Label(saves[i].Description, 43 - file_label.size(), "...") + file_label
+				: Shorten_Label(saves[i].Description + file_label, 43, "...");
 			choices.push_back({100 + int(i - page), label, 110, 130 + int(i - page) * 44, 420, mode != 2 || saves[i].Valid});
 		}
 		choices.push_back({2, "Previous", 110, 390, 125, page != 0});
@@ -1767,7 +1860,7 @@ bool Save_Menu(Menu & menu, int mode)
 			std::string name = selected == 1 ? Scen->Description : saves[page + selected - 100].Description;
 			if (!Enter_Save_Name(menu, name)) continue;
 			bool const saved = SaveManager.Request_Save_Game(filename.c_str(), name.c_str(), true, SaveManagerClass::NoticeType::Requested);
-			menu.Message(saved ? "Game saved" : "Save failed", name.c_str());
+			menu.Message(saved ? "Game saved" : "Save failed", name.c_str(), false);
 		} else if (mode == 2) {
 			ScenarioActive = false;
       TacticalActive = false;
@@ -1783,7 +1876,7 @@ bool Save_Menu(Menu & menu, int mode)
 
 std::string Toggle(char const * name, bool enabled)
 {
-	return std::string(name) + (enabled ? ": On" : ": Off");
+	return Parameter_Label(name, Android_Russian_Game() ? Menu_Label(enabled ? "On" : "Off") : (enabled ? "On" : "Off"));
 }
 
 void Music(Menu & menu)
@@ -1814,7 +1907,7 @@ void Sound(Menu & menu)
 		char const * names[] = {"Music", "Sound Effects", "Voice"};
 		for (int i = 0; i < 3; ++i) {
 			choices.push_back({10 + i * 2, "-", 115, 90 + i * 48, 42});
-			choices.push_back({30 + i, std::string(names[i]) + ": " + std::to_string(int(volumes[i] * 100 + 0.5f)) + "%", 170, 90 + i * 48, 300, false});
+			choices.push_back({30 + i, Parameter_Label(names[i], std::to_string(int(volumes[i] * 100 + 0.5f)) + "%"), 170, 90 + i * 48, 300, false});
 			choices.push_back({11 + i * 2, "+", 483, 90 + i * 48, 42});
 		}
 		choices.insert(choices.end(), {{1, Toggle("Shuffle", Options.IsScoreShuffle), 115, 240, 195},
@@ -1861,7 +1954,7 @@ int Pick_Key(Menu & menu)
 
 std::string Android_Key_Name(int key)
 {
-        if (!key) return "Unassigned";
+        if (!key) return Menu_Label("Unassigned");
 
         std::string text;
         if (key & KN_ALT_BIT) text += "Alt+";
@@ -1873,10 +1966,10 @@ std::string Android_Key_Name(int key)
                 text += char(base);
         } else if (base >= VK_F1 && base <= VK_F12) {
                 text += "F" + std::to_string(base - VK_F1 + 1);
-        } else if (base == VK_UP) text += "Up";
-        else if (base == VK_DOWN) text += "Down";
-        else if (base == VK_LEFT) text += "Left";
-        else if (base == VK_RIGHT) text += "Right";
+        } else if (base == VK_UP) text += Menu_Label("Up");
+        else if (base == VK_DOWN) text += Menu_Label("Down");
+        else if (base == VK_LEFT) text += Menu_Label("Left");
+        else if (base == VK_RIGHT) text += Menu_Label("Right");
         else {
                 text += "?";
         }
@@ -1891,7 +1984,7 @@ std::string Command_Key_Name(CommandClass const * command)
                         return Android_Key_Name(HotkeyCommands.Fetch_ID_By_Position(i));
                 }
         }
-        return "Unassigned";
+        return Menu_Label("Unassigned");
 }
 void Keyboard_Menu(Menu & menu)
 {
@@ -1900,8 +1993,7 @@ void Keyboard_Menu(Menu & menu)
 		std::vector<Choice> choices;
 		for (int i = page; i < std::min(page + 6, AllCommands.Count()); ++i) {
 			std::string label = AllCommands[i]->Get_Display_Name();
-			if (label.size() > 44) label = label.substr(0, 41) + "...";
-			choices.push_back({100 + i - page, label, 110, 90 + (i - page) * 43, 420});
+			choices.push_back({100 + i - page, Shorten_Label(label, 44, "..."), 110, 90 + (i - page) * 43, 420});
 		}
 		choices.insert(choices.end(), {{1, "Previous", 110, 360, 125, page > 0}, {2, "Next", 255, 360, 125, page + 6 < AllCommands.Count()},
 			{3, "Game Controls", 400, 360, 130}});
@@ -2002,8 +2094,8 @@ void Custom_Resolution(Menu & menu)
     int field = 0; bool replace = true;
     for (;;) {
         std::vector<Choice> choices = {
-            {10, std::string(field == 0 ? "Width: [" : "Width: ") + values[0] + (field == 0 ? "]" : ""), 110, 126, 205},
-            {11, std::string(field == 1 ? "Height: [" : "Height: ") + values[1] + (field == 1 ? "]" : ""), 325, 126, 205}};
+            {10, Parameter_Label("Width", field == 0 ? "[" + values[0] + "]" : values[0]), 110, 126, 205},
+            {11, Parameter_Label("Height", field == 1 ? "[" + values[1] + "]" : values[1]), 325, 126, 205}};
         std::string const digits = "1234567890";
         for (int i = 0; i < int(digits.size()); ++i)
             choices.push_back({100 + digits[i] - '0', std::string(1, digits[i]), 160 + (i % 3) * 110, 170 + (i / 3) * 44, 100});
@@ -2052,8 +2144,8 @@ void Display_Settings(Menu & menu)
             {1, "Auto", 110, 166, 205}, {2, "Native display", 325, 166, 205},
             {3, "Phone / Tablet Sizes", 110, 210, 420}, {4, "Custom Width / Height", 110, 254, 420},
             {5, "Back", 220, 390, 200}},
-            {"Active: " + std::to_string(active_w) + " x " + std::to_string(active_h),
-             "Saved: " + std::to_string(saved_w) + " x " + std::to_string(saved_h),
+            {Parameter_Label("Active", std::to_string(active_w) + " x " + std::to_string(active_h)),
+             Parameter_Label("Saved", std::to_string(saved_w) + " x " + std::to_string(saved_h)),
              active_w == saved_w && active_h == saved_h ? "Saved resolution is active." : "Force stop and reopen to apply the saved size.",
              "Menus stay readable; black bars keep the aspect ratio."});
         if (result == 1) { if (!Android_Video_Save_Resolution(0)) menu.Message("Display", "Could not save the setting."); }
@@ -2135,10 +2227,10 @@ void Touch_Controls(Menu & menu)
 			{11, Toggle("Swap pan / box drag", AndroidControls.SwapDragGestures.load()), 110, 130, 420},
 			{4, Toggle("Edge scrolling", AndroidControls.EdgeScrolling.load()), 110, 174, 420},
 			{5, "-", 110, 218, 42, speed > 1},
-			{30, "Camera speed: " + std::to_string(speed), 160, 218, 320, false},
+			{30, Parameter_Label("Camera speed", std::to_string(speed)), 160, 218, 320, false},
 			{6, "+", 488, 218, 42, speed < 16},
 			{7, "-", 110, 262, 42, delay > 150},
-			{31, "Double-tap: " + std::to_string(delay) + " ms", 160, 262, 320, false},
+			{31, Parameter_Label("Double-tap", std::to_string(delay) + " " + Menu_Label("ms")), 160, 262, 320, false},
 			{8, "+", 488, 262, 42, delay < 500},
 			{12, std::string("Tactical shortcuts: ") + placementNames[AndroidControls.ShortcutPlacement.load()], 110, 306, 420},
 			{13, Toggle("Confirm Placement", AndroidControls.ConfirmPlacement.load()), 110, 346, 205},
@@ -2258,7 +2350,8 @@ void Controls(Menu & menu)
 			{9, "About OpenTS-A", 110, 370, 205},
 			{40, "Check for updates", 325, 370, 205, !ScenarioActive},
 			{6, "Sound", 110, 410, 125, AudioEngine.Is_Available()}, {7, "Keyboard", 255, 410, 125}, {8, "Options Menu", 400, 410, 130}});
-		choices.push_back({42, "Tactical Buttons / Help", 110, 330, 420});
+		choices.push_back({42, "Tactical Buttons / Help", 110, 330, 205});
+		choices.push_back({43, "Game Files", 325, 330, 205, !ScenarioActive});
 		int const result = menu.Show("Game Controls", choices);
 		if (result == 42) Tactical_Settings(menu);
 		else if (result == 1) { Options.SidebarCameoText = !Options.SidebarCameoText; Map.Toggle_Cameo_Text(Options.SidebarCameoText); }
@@ -2271,6 +2364,7 @@ void Controls(Menu & menu)
 		else if (result == 9) About(menu);
 		else if (result == 41) Display_Settings(menu);
 		else if (result == 40) { if (!Android_Open_Updates()) menu.Message("Updates", "Could not open update settings."); }
+		else if (result == 43) { if (!Android_Open_Game_Importer()) menu.Message("Game Files", "Could not open the Android importer."); }
 		else if (result >= 10 && result <= 15) {
 			int const delta = (result & 1) ? 1 : -1;
 			if (result < 12) {
@@ -2588,7 +2682,8 @@ void Android_Draw_Import_Button(Surface * surface)
 	if (!ImportButtonVisible) return;
 	Surface * previous = LogicalSurface;
 	LogicalSurface = surface;
-	MenuButton button(200, "Import Game Files", TPF_BUTTON, 190 + (surface->Get_Width() - 640) / 2, 46, 260, 30);
+	auto const caption = Menu_Label("Import Game Files");
+	MenuButton button(200, caption.c_str(), TPF_BUTTON, 190 + (surface->Get_Width() - 640) / 2, 46, 260, 30);
 	button.Draw_Me(true);
 	LogicalSurface = previous;
 }

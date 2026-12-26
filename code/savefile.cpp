@@ -272,7 +272,7 @@ bool SaveFileClass::Get_String(int id, char * text, int size) const
 		length = (std::size_t)(size - 1);
 		while (length > 0 && (field->Bytes[length] & 0xC0) == 0x80) length--;
 	}
-	memcpy(text, field->Bytes.data(), length);
+	if (length != 0) memcpy(text, field->Bytes.data(), length);
 	text[length] = '\0';
 
 	return(true);
@@ -508,7 +508,7 @@ SaveFileClass::ResultType SaveFileClass::Read(char const * path)
 			Fields.clear();
 			return(RESULT_NO_MEMORY);
 		}
-		memcpy(Content.data(), stored, header.StoredLength);
+		if (header.StoredLength != 0) memcpy(Content.data(), stored, header.StoredLength);
 	}
 
 	return(RESULT_OK);

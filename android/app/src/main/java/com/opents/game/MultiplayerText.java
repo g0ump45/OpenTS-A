@@ -19,6 +19,7 @@ final class MultiplayerText {
 
     private String pick(String en, String de, String es, String fr) {
         switch (language) {
+            case "ru": return LauncherText.get(language, en);
             case "de": return de;
             case "es": return es;
             case "fr": return fr;

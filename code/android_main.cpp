@@ -42,7 +42,7 @@
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
 
 extern void Main_Game(int argc, char * argv[]);
-extern void Android_Init_Language();
+extern void Android_Init_Language(AAssetManager * assets);
 #include "android_options.h"
 #include "special.hh"
 #include "globals.h"
@@ -1296,7 +1296,7 @@ void android_main(struct android_app* app) {
         chdir("/sdcard/Android/data/com.opents.game/files");
     }
 
-    Android_Init_Language();
+    Android_Init_Language(app->activity->assetManager);
 
     char cwd[512];
     getcwd(cwd, sizeof(cwd));

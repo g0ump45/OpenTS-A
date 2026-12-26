@@ -201,15 +201,15 @@ int CCINIClass::Load(FileClass & file, bool withdigest, bool loadcomments)
 
 namespace {
 
-// The stored digest covers the file's original bytes, so a database transcoded from
-// Windows-1252 is hashed back through that code page.
-bool Windows_1252_Digest_Matches(INIClass const & ini, unsigned char const * expected)
+// The stored digest covers the file's original bytes, so a transcoded database is
+// hashed back through the same legacy code page used when reading it.
+bool Legacy_Digest_Matches(INIClass const & ini, unsigned char const * expected, bool windows_1251)
 {
 	std::string text;
 	StringPipe pipe(text);
 	ini.Save(pipe);
 
-	std::string legacy = UTF8::To_Windows_1252(text);
+	std::string legacy = windows_1251 ? UTF8::To_Windows_1251(text) : UTF8::To_Windows_1252(text);
 	SHAPipe sha;
 	sha.Put(legacy.data(), (int)legacy.size());
 
@@ -269,7 +269,7 @@ int CCINIClass::Load(Straw & file, bool withdigest, bool loadcomments, char cons
 			**	If the message digests don't match, then return with the special error code.
 			*/
 			if (memcmp(digest, Digest, sizeof(digest)) != 0) {
-				if (Transcoded == 0 || !Windows_1252_Digest_Matches(*this, digest)) {
+				if (Transcoded == 0 || !Legacy_Digest_Matches(*this, digest, Legacy_Is_Windows_1251())) {
 					return(2);
 				}
 			}
